@@ -18,7 +18,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python -m pip install 'sherpa-onnx==1.12.39' 'numpy==1.26.4' 'sentencepiece==0.2.0' 'click==8.2.1'
+          python -m pip install 'sherpa-onnx==1.12.39' 'numpy==1.26.4' 'sentencepiece==0.2.0'
           sudo apt-get update
           sudo apt-get install -y espeak-ng
           root=sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01
@@ -36,9 +36,20 @@ jobs:
                   assert member.isfile() and member.size < 10000000
                   t.extract(member, filter='data')
           PY
-          printf 'HEY NOVA @HEY_NOVA\nNOVA @NOVA\n' > keywords-raw.txt
-          sherpa-onnx-cli text2token --tokens "$root/tokens.txt" --tokens-type bpe --bpe-model "$root/bpe.model" keywords-raw.txt keywords.txt
-          cat keywords.txt
+          python - <<'PY'
+          from pathlib import Path
+          import sentencepiece as spm
+          root = Path('sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01')
+          processor = spm.SentencePieceProcessor(model_file=str(root / 'bpe.model'))
+          valid = {line.rsplit(maxsplit=1)[0] for line in (root / 'tokens.txt').read_text().splitlines() if line.strip()}
+          lines = []
+          for phrase, label in [('HEY NOVA','HEY_NOVA'), ('NOVA','NOVA')]:
+              encoded = processor.encode(phrase, out_type=str)
+              assert encoded and all(token in valid and token != '<unk>' for token in encoded), encoded
+              lines.append(' '.join(encoded) + ' @' + label)
+          Path('keywords.txt').write_text(chr(10).join(lines) + chr(10))
+          print(Path('keywords.txt').read_text())
+          PY
       - name: Compare synthetic Nova phrases with near matches
         shell: bash
         run: |
