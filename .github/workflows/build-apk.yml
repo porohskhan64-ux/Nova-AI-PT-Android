@@ -36,9 +36,20 @@ jobs:
         run: bash checks/test.sh
       - run: gradle --no-daemon :app:assembleDebug
       - name: Verify APK
-        run: '"$ANDROID_HOME/build-tools/35.0.0/apksigner" verify app/build/outputs/apk/debug/app-debug.apk'
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/apksigner" verify --verbose "$apk"
+          "$tools/aapt2" dump badging "$apk" > /tmp/nova-badging.txt
+          grep -F "name='com.porosh.novapt.preview02'" /tmp/nova-badging.txt
+          grep -F "versionName='0.2'" /tmp/nova-badging.txt
+          (cd "$(dirname "$apk")"; sha256sum "$(basename "$apk")" > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
-          name: Nova-AI-PT-debug-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: Nova-AI-PT-0.2-verified-build
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/debug/SHA256SUMS.txt
           if-no-files-found: error
