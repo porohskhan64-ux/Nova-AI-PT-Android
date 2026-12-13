@@ -40,6 +40,7 @@ public final class LocalWakeService extends Service {
  private Thread worker;
  private android.speech.SpeechRecognizer commandRecognizer;
  private Runnable commandTimeout;
+ private android.os.ParcelFileDescriptor commandInput;
  private final Handler main=new Handler(Looper.getMainLooper());
  private volatile long lastHit=0;
 
@@ -103,21 +104,29 @@ public final class LocalWakeService extends Service {
    tokens.add("hey "+l[a]+" "+l[b]);for(int c=0;c<3;c++)if(c!=a&&c!=b)tokens.add("hey "+l[a]+" "+l[b]+" "+l[c]);
   }}
   for(String phrase:new String[]{"hey oxy","hey oxe","hey akshi","hey","hey no","hey know","hey e e","hey oxygen","hey alex","[unk]"})tokens.add(phrase);
+  for(String phrase:new ArrayList<>(tokens)){if(!phrase.equals("[unk]"))tokens.add(phrase+" [unk]");}
   return new JSONArray(tokens).toString();
  }
- private static boolean strongResult(String result){
+ private static double wakeStart(String result,boolean tail){
   try{
    JSONObject json=new JSONObject(result);
-   if(WakeGate.fromRecognizer(json.optString("text")).isEmpty())return false;
+   String wordsText=json.optString("text");
+   int unknown=wordsText.indexOf(" [unk]");
+   if(tail!=(unknown>=0))return -1;
+   if(WakeGate.fromRecognizer(tail?wordsText.substring(0,unknown):wordsText).isEmpty())return -1;
    JSONArray words=json.optJSONArray("result");
-   if(words==null||words.length()<2)return false;
-   for(int i=0;i<words.length();i++){JSONObject w=words.getJSONObject(i);if(w.optDouble("conf",0)<.86)return false;}
-   return true;
-  }catch(Exception invalid){return false;}
+   int count=(tail?wordsText.substring(0,unknown):wordsText).trim().split(" +").length;
+   if(words==null||words.length()<count)return -1;
+   for(int i=0;i<count;i++){if(words.getJSONObject(i).optDouble("conf",0)<.86)return -1;}
+   return words.getJSONObject(0).optDouble("start",-1);
+  }catch(Exception invalid){return -1;}
  }
  private void monitor(){
   AudioRecord recorder=null;
   boolean heard=false;
+  short[] ring=Build.VERSION.SDK_INT>=33?new short[RATE*8]:null;
+  short[] audio=null;
+  long incoming=0;
   try{
    File assets=new File(getFilesDir(),"oxe-vosk-en-015");
    File ready=new File(assets,".ready");
@@ -140,8 +149,21 @@ public final class LocalWakeService extends Service {
     while(active){
      int len=recorder.read(buffer,0,buffer.length);
      if(len<0)break;
-     if(len>0&&recognizer.acceptWaveForm(buffer,len)&&active&&strongResult(recognizer.getResult())){
-      if(SystemClock.elapsedRealtime()-lastHit>4200||lastHit==0){heard=true;break;}
+     if(len<=0)continue;
+     if(ring!=null)for(int n=0;n<len;n++)ring[(int)((incoming+n)%ring.length)]=buffer[n];
+     incoming+=len;
+     if(recognizer.acceptWaveForm(buffer,len)&&active&&(SystemClock.elapsedRealtime()-lastHit>4200||lastHit==0)){
+      String result=recognizer.getResult();
+      double offset=ring==null?-1:wakeStart(result,true);
+      if(offset>=0){
+       long first=Math.max(0,(long)(offset*RATE)-RATE/6);
+       if(first>=incoming-ring.length&&first<incoming){
+        audio=new short[(int)(incoming-first)];
+        for(int n=0;n<audio.length;n++)audio[n]=ring[(int)((first+n)%ring.length)];
+        heard=true;break;
+       }
+      }
+      if(wakeStart(result,false)>=0){heard=true;break;}
      }
     }
     java.util.Arrays.fill(buffer,(short)0);
@@ -155,13 +177,17 @@ public final class LocalWakeService extends Service {
     try{recorder.stop();}catch(RuntimeException ignored){}
     recorder.release();
    }
+   if(ring!=null)java.util.Arrays.fill(ring,(short)0);
    final boolean recognized=heard;
-   if(active)main.post(()->{if(!active)return;if(recognized)startBackgroundCommand();else stopSelf();});
+   final short[] replay=audio;
+   main.post(()->{if(!active){if(replay!=null)java.util.Arrays.fill(replay,(short)0);return;}
+    if(recognized)startBackgroundCommand(replay);else stopSelf();});
   }
  }
- private void startBackgroundCommand(){
-  if(!active)return;
+ private void startBackgroundCommand(short[] replay){
+  if(!active){if(replay!=null)java.util.Arrays.fill(replay,(short)0);return;}
   if(Build.VERSION.SDK_INT<31||!android.speech.SpeechRecognizer.isOnDeviceRecognitionAvailable(this)){
+    if(replay!=null)java.util.Arrays.fill(replay,(short)0);
     detected("ডাক শুনেছে · অফলাইন বাংলা ভয়েস নেই");
     main.postDelayed(this::startWorker,800);
     return;
@@ -180,7 +206,12 @@ public final class LocalWakeService extends Service {
       @Override public void onError(int error){finishBackgroundCommand("ফোনে ভয়েস নির্দেশ পাওয়া যায়নি");}
       @Override public void onResults(Bundle b){
         ArrayList<String> heard=b.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION);
-        String outcome=heard==null||heard.isEmpty()?"কথা ধরা যায়নি":runOnlySafeCommand(heard.get(0));
+        String words=heard==null||heard.isEmpty()?"":heard.get(0);
+        if(replay!=null){
+         java.util.regex.Matcher m=REPLAY_PREFIX.matcher(words.trim());
+         words=m.find()?words.trim().substring(m.end()).trim():"";
+        }
+        String outcome=words.isEmpty()?"পুরো নির্দেশ ধরা যায়নি":runOnlySafeCommand(words);
         finishBackgroundCommand(outcome);
       }
     });
@@ -191,13 +222,33 @@ public final class LocalWakeService extends Service {
     i.putExtra(android.speech.RecognizerIntent.EXTRA_MAX_RESULTS,1);
     commandTimeout=()->finishBackgroundCommand("নির্দেশ শোনার সময় শেষ");
     main.postDelayed(commandTimeout,10000);
+    if(replay!=null){
+     android.os.ParcelFileDescriptor[] pipe=android.os.ParcelFileDescriptor.createPipe();
+     commandInput=pipe[0];
+     i.putExtra(android.speech.RecognizerIntent.EXTRA_AUDIO_SOURCE,commandInput);
+     i.putExtra(android.speech.RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT,1);
+     i.putExtra(android.speech.RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING,AudioFormat.ENCODING_PCM_16BIT);
+     i.putExtra(android.speech.RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE,RATE);
+     new Thread(()->writeReplay(pipe[1],replay),"oxe-command-audio").start();
+    }
     commandRecognizer.startListening(i);
-  }catch(RuntimeException failure){
+  }catch(RuntimeException | java.io.IOException failure){
+    if(replay!=null)java.util.Arrays.fill(replay,(short)0);
     if(commandRecognizer!=null)finishBackgroundCommand("অফলাইন ভয়েস চালু হয়নি");
     else {detected("ডাক শুনেছে · ভয়েস চালু হয়নি");main.postDelayed(this::startWorker,700);}
   }
  }
+ private static final java.util.regex.Pattern REPLAY_PREFIX=java.util.regex.Pattern.compile(
+  "(?iu)^(?:hey|হেই|হে)[\\s,;:]+(?:oxe|oxy|akshi|অক্ষি|অক্ষী|অক্সি|অক্সী)[\\s,;:]+");
+ private static void writeReplay(android.os.ParcelFileDescriptor output,short[] audio){
+  byte[] pcm=new byte[audio.length*2];
+  try(java.io.OutputStream out=new android.os.ParcelFileDescriptor.AutoCloseOutputStream(output)){
+   for(int n=0;n<audio.length;n++){pcm[2*n]=(byte)audio[n];pcm[2*n+1]=(byte)(audio[n]>>>8);}
+   out.write(pcm);
+  }catch(java.io.IOException ignored){}finally{java.util.Arrays.fill(audio,(short)0);java.util.Arrays.fill(pcm,(byte)0);}
+ }
  private void clearCommand(){
+  if(commandInput!=null){try{commandInput.close();}catch(java.io.IOException ignored){}commandInput=null;}
   if(commandTimeout!=null){main.removeCallbacks(commandTimeout);commandTimeout=null;}
   android.speech.SpeechRecognizer current=commandRecognizer;commandRecognizer=null;
   if(current!=null){try{current.cancel();}catch(RuntimeException ignored){}current.destroy();}
