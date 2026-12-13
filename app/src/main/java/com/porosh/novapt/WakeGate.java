@@ -6,6 +6,8 @@ final class WakeGate {
  static String fromRecognizer(String transcript){
   if(transcript==null)return "";
   String t=transcript.toLowerCase(Locale.ROOT).trim();
+  String bangla=t.replaceAll("\\s+", " ");
+  if("হেই অক্ষি".equals(bangla)||"hey অক্ষি".equals(bangla))return "hey oxe";
   if(t.isEmpty()||t.contains("[unk]")||!t.matches("[a-z ]+"))return "";
   String[] words=t.split(" +");
   if(words.length<2||words.length>4||!"hey".equals(words[0]))return "";
