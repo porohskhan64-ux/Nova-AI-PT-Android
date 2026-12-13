@@ -101,7 +101,7 @@ public final class MainActivity extends Activity implements RecognitionListener 
     info.setText("শুধু Google AI Studio-এর Free Tier প্রকল্পের কী ব্যবহার করুন। AI প্রশ্নের টেক্সট Google-এ যাবে; অ্যাপ খোলা বা টর্চের নির্দেশ যাবে না। কী ফোনেই এনক্রিপ্ট হয়ে থাকবে।");
     fields.addView(info);fields.addView(input);
     android.widget.CheckBox fallback=new android.widget.CheckBox(this);
-    fallback.setText("লোকাল কমান্ড না বুঝলে অনলাইন ব্যাখ্যার প্রস্তাব দিন");
+    fallback.setText("লোকালভাবে না বুঝলে নির্দেশের লেখা স্বয়ংক্রিয়ভাবে Gemini-কে পাঠান");
     fallback.setChecked(offerCloudFallback);
     fallback.setOnCheckedChangeListener((button,checked)->{
       offerCloudFallback=checked;
@@ -231,17 +231,16 @@ public final class MainActivity extends Activity implements RecognitionListener 
   }
   private void unknownCommand(String text){
     if(!offerCloudFallback||!vault.has()){reply("এই নির্দেশটি লোকালভাবে মেলেনি। Tools-এ উদাহরণ দেখুন।");return;}
-    if(text.length()>220||text.matches("(?s).*[0-9০-৯]{3,}.*")){
-      reply("এই নির্দেশ অনলাইনে পাঠানো হয়নি। ব্যক্তিগত নম্বর বা কোড পাঠাবেন না।");return;
+    String lowered=text.toLowerCase(java.util.Locale.ROOT);
+    if(text.length()>220 || lowered.matches("(?s).*[0-9০-৯]{3,}.*")
+       || lowered.matches("(?s).*(?:https?://|@|পাসওয়ার্ড|পাসওয়ার্ড|ওটিপি|ও টি পি|password|otp|passcode|api key|এপিআই|পিন|নম্বর|নাম্বার).*")){
+      reply("নির্দেশে নম্বর, লিংক বা ব্যক্তিগত তথ্য থাকতে পারে। তাই অনলাইনে পাঠানো হয়নি।");return;
     }
-    new android.app.AlertDialog.Builder(this)
-      .setTitle("অনলাইনে কমান্ডটা বোঝার চেষ্টা করব?")
-      .setMessage("শুধু এই নির্দেশের লেখা Google-এ যাবে। অ্যাপের তালিকা, স্ক্রিন আর অডিও পাঠানো হবে না।")
-      .setNegativeButton("না",null).setPositiveButton("হ্যাঁ, শুধু এইবার",(dialog,which)->interpretOnline(text)).show();
+    interpretOnline(text);
   }
   private void interpretOnline(String text){
     if(cloudBusy){reply("আগের অনুরোধটি চলছে।");return;}
-    cloudBusy=true;ui(true,"কমান্ডের অর্থ যাচাই হচ্ছে…");
+    cloudBusy=true;ui(true,"লোকালে বোঝা যায়নি · Gemini দিয়ে বোঝার চেষ্টা…");
     executor.execute(()->{
       String output="";
       try{String key=vault.read();if(key!=null)output=GeminiClient.commandHint(key,text).trim();}
