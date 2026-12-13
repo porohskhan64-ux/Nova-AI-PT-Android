@@ -1,4 +1,4 @@
-name: Nova wake word smoke check
+name: OXEE wake word comparison
 on:
   workflow_dispatch:
   push:
@@ -18,18 +18,18 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python -m pip install 'sherpa-onnx==1.12.39' 'numpy==1.26.4'
+          python -m pip install 'sherpa-onnx==1.12.39' 'numpy==1.26.4' 'sentencepiece==0.2.0'
           sudo apt-get update
           sudo apt-get install -y espeak-ng
-          root=sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20
+          root=sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01
           curl --fail --silent --show-error --location --proto '=https' --retry 2 "https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/$root.tar.bz2" -o model.tar.bz2
           sha256sum model.tar.bz2 > MODEL_SHA256.txt
           python - <<'PY'
           from pathlib import PurePosixPath
           import tarfile
-          root = 'sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20'
-          names = [f'{role}-epoch-13-avg-2-chunk-16-left-64'+('.onnx' if role=='decoder' else '.int8.onnx') for role in ('encoder','decoder','joiner')]
-          names += ['tokens.txt','en.phone']
+          root = 'sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01'
+          names = [f'{role}-epoch-12-avg-2-chunk-16-left-64.int8.onnx' for role in ('encoder','decoder','joiner')]
+          names += ['tokens.txt','bpe.model']
           with tarfile.open('model.tar.bz2', 'r:bz2') as t:
               for name in names:
                   member = t.getmember(str(PurePosixPath(root) / name))
@@ -38,18 +38,15 @@ jobs:
           PY
           python - <<'PY'
           from pathlib import Path
-          root = Path('sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20')
-          lex={}
-          for line in (root / 'en.phone').read_text(encoding='utf-8').splitlines():
-              parts=line.split()
-              if len(parts)>1:
-                  lex.setdefault(parts[0].upper(),parts[1:])
+          import sentencepiece as spm
+          root = Path('sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01')
+          processor = spm.SentencePieceProcessor(model_file=str(root / 'bpe.model'))
           valid = {line.rsplit(maxsplit=1)[0] for line in (root / 'tokens.txt').read_text().splitlines() if line.strip()}
           lines = []
-          for phrase, label in [('HEY NOVA','HEY_NOVA'), ('NOVA','NOVA')]:
-              phones=[p for word in phrase.split() for p in lex[word]]
-              assert phones and all(p in valid for p in phones), phones
-              lines.append(' '.join(phones) + ' @' + label)
+          for phrase, label in [('HEY OXY','HEY_OXEE'), ('OXY','OXEE'), ('HEY AKSHI','HEY_AKSHI'), ('AKSHI','AKSHI')]:
+              encoded = processor.encode(phrase, out_type=str)
+              assert encoded and all(token in valid and token != '<unk>' for token in encoded), encoded
+              lines.append(' '.join(encoded) + ' @' + label)
           Path('keywords.txt').write_text(chr(10).join(lines) + chr(10))
           print(Path('keywords.txt').read_text())
           PY
@@ -64,23 +61,23 @@ jobs:
           from pathlib import Path
           import numpy as np
           import sherpa_onnx
-          root = Path('sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20')
+          root = Path('sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01')
           def build(threshold, score):
               return sherpa_onnx.KeywordSpotter(
                   tokens=str(root/'tokens.txt'),
-                  **{name:str(root/(f'{name}-epoch-13-avg-2-chunk-16-left-64'+('.onnx' if name=='decoder' else '.int8.onnx')))
+                  **{name:str(root/f'{name}-epoch-12-avg-2-chunk-16-left-64.int8.onnx')
                      for name in ('encoder','decoder','joiner')},
                   num_threads=1, provider='cpu', keywords_file='keywords.txt',
                   keywords_threshold=threshold, keywords_score=score,
               )
           cases = [
-              ('en-us',165,'Hey Nova',True), ('en-gb',140,'Hey Nova',True),
-              ('en-us',160,'Nova',True), ('en-gb',148,'Nova',True),
-              ('en-us',155,'Hey Noah',False), ('en-gb',155,'Hey Google',False),
-              ('en-us',155,'Open the flashlight',False), ('en-gb',155,'No, not now',False),
-              ('en-us+f3',180,'Hey Nova',True), ('en-gb+m2',130,'Nova',True),
-              ('en-gb+m2',155,'Hey Nokia',False), ('en-us+f3',155,'Hey no one',False),
-              ('en-us+m1',155,'No vacancy',False), ('en-gb+f2',155,'Turn the light off',False),
+              ('en-us',165,'Hey Oxy',True), ('en-gb',140,'Hey Oxy',True),
+              ('en-us',160,'Oxy',True), ('bn',150,'হেই অক্ষি',True),
+              ('en-us',155,'Hey',False), ('en-gb',155,'Oxygen',False),
+              ('en-us',155,'Open the flashlight',False), ('bn',155,'এই আপনি',False),
+              ('en-us+f3',180,'Hey Oxy',True), ('bn',135,'অক্ষি',True),
+              ('en-gb+m2',155,'Hey Ozzie',False), ('en-us+f3',155,'Hey Nova',False),
+              ('en-us+m1',155,'The oxygen meter',False), ('bn',155,'এই ছবি দেখো',False),
           ]
           samples=[]
           for voice, speed, words, want in cases:
