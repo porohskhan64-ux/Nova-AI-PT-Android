@@ -62,45 +62,58 @@ jobs:
           import numpy as np
           import sherpa_onnx
           root = Path('sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01')
-          model = sherpa_onnx.KeywordSpotter(
-              tokens=str(root/'tokens.txt'),
-              **{name:str(root/f'{name}-epoch-12-avg-2-chunk-16-left-64.int8.onnx')
-                 for name in ('encoder','decoder','joiner')},
-              num_threads=1,
-              provider='cpu',
-              keywords_file='keywords.txt',
-          )
+          def build(threshold, score):
+              return sherpa_onnx.KeywordSpotter(
+                  tokens=str(root/'tokens.txt'),
+                  **{name:str(root/f'{name}-epoch-12-avg-2-chunk-16-left-64.int8.onnx')
+                     for name in ('encoder','decoder','joiner')},
+                  num_threads=1, provider='cpu', keywords_file='keywords.txt',
+                  keywords_threshold=threshold, keywords_score=score,
+              )
           cases = [
-              ('en-us',165,'Hey Nova',True),
-              ('en-gb',140,'Hey Nova',True),
-              ('en-us',160,'Nova',True),
-              ('en-us',155,'Hey Noah',False),
-              ('en-gb',155,'Hey Google',False),
-              ('en-us',155,'Open the flashlight',False),
-              ('en-gb',155,'No, not now',False),
+              ('en-us',165,'Hey Nova',True), ('en-gb',140,'Hey Nova',True),
+              ('en-us',160,'Nova',True), ('en-gb',148,'Nova',True),
+              ('en-us',155,'Hey Noah',False), ('en-gb',155,'Hey Google',False),
+              ('en-us',155,'Open the flashlight',False), ('en-gb',155,'No, not now',False),
+              ('en-us+f3',180,'Hey Nova',True), ('en-gb+m2',130,'Nova',True),
+              ('en-gb+m2',155,'Hey Nokia',False), ('en-us+f3',155,'Hey no one',False),
+              ('en-us+m1',155,'No vacancy',False), ('en-gb+f2',155,'Turn the light off',False),
           ]
-          results=[]
+          samples=[]
           for voice, speed, words, want in cases:
               subprocess.run(['espeak-ng','-v',voice,'-s',str(speed),'-w','synthetic.wav',words],check=True)
               with wave.open('synthetic.wav','rb') as w:
                   rate=w.getframerate()
                   assert w.getsampwidth()==2 and w.getnchannels()==1
                   audio=np.frombuffer(w.readframes(w.getnframes()),dtype='<i2').astype(np.float32)/32768
-              stream=model.create_stream()
-              stream.accept_waveform(rate,np.concatenate([np.zeros(rate//4,dtype=np.float32),audio,np.zeros(rate,dtype=np.float32)]))
-              stream.input_finished()
-              hits=[]
-              while model.is_ready(stream):
-                  model.decode_stream(stream)
-                  result=model.get_result(stream)
-                  if result:
-                      hits.append(str(result))
-                      model.reset_stream(stream)
-              results.append({'voice':voice,'phrase':words,'expected':want,'hits':hits})
-          report=json.dumps(results,indent=2)
-          Path('WAKE_REPORT.json').write_text(report)
-          print(report,flush=True)
-          assert all(bool(r['hits']) == r['expected'] for r in results), 'Synthetic gating mismatch; do not enable Android wake'
+              audio=np.concatenate([np.zeros(rate//4,dtype=np.float32),audio,np.zeros(rate,dtype=np.float32)])
+              samples.append((voice,words,want,rate,audio))
+          def score_cases(model,selection):
+              misses=[]; false=[]
+              for voice,words,want,rate,audio in selection:
+                  stream=model.create_stream()
+                  stream.accept_waveform(rate,audio)
+                  stream.input_finished()
+                  heard=False
+                  while model.is_ready(stream):
+                      model.decode_stream(stream)
+                      if model.get_result(stream):
+                          heard=True
+                          model.reset_stream(stream)
+                  if want and not heard: misses.append([voice,words])
+                  if heard and not want: false.append([voice,words])
+              return {'missed':misses,'false':false}
+          grid=[]
+          for threshold in (.12,.20,.25):
+              for score in (1.5,2.0):
+                  row=score_cases(build(threshold,score),samples[:8])
+                  grid.append(dict(row,threshold=threshold,boost=score))
+          best=min(grid,key=lambda x:(len(x['false']),len(x['missed']),-x['threshold'],x['boost']))
+          holdout=score_cases(build(best['threshold'],best['boost']),samples[8:])
+          report={'calibration':grid,'picked':best,'synthetic_holdout':holdout}
+          Path('WAKE_REPORT.json').write_text(json.dumps(report,indent=2))
+          print(json.dumps(report,indent=2),flush=True)
+          assert not(best['missed'] or best['false'] or holdout['missed'] or holdout['false']), 'Synthetic wake gate failed; do not enable Android wake'
           PY
       - uses: actions/upload-artifact@v4
         if: always()
