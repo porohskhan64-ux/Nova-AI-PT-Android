@@ -37,7 +37,8 @@ jobs:
           parts=('oh','ex','e')
           lookup={'o':'O','oh':'O','x':'X','ex':'X','e':'E'}
           grammar=['hey '+' '.join(c) for n in (1,2,3) for c in itertools.permutations(parts,n)]
-          grammar += ['hey o x e','hey o','hey x','hey oxe','hey oxy','hey akshi','[unk]']
+          grammar += ['hey o x e','hey o','hey x','hey oxe','hey oxy','hey akshi',
+                      'hey no','hey know','hey e e','hey hey','hey oxygen','hey alex','okay','[unk]']
           def accepted(s):
               words=s.lower().split()
               if not words or words[0]!='hey':return False
@@ -55,6 +56,10 @@ jobs:
               ('en-us','Hey X X',False),('en-gb','Hey E E',False),
               ('en-us','Okay open it',False),('en-us+f3','Hey Alex',False),
               ('bn','এই আপনি শুনুন',False),
+              ('en-us+m2','Hey O X',True),('en-gb+f3','Hey E',True),
+              ('en-us+f3','Hey yo',False),('en-gb+m2','Hey there',False),
+              ('en-us+f2','Hey Emily',False),('en-us+m3','Hello X',False),
+              ('bn','হেই না',False),('bn','হেই ই ই',False),
           ]
           report=[]
           for voice,phrase,want in cases:
