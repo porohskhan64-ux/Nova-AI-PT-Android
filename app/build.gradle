@@ -2,10 +2,12 @@ plugins { id 'com.android.application' }
 android {
  namespace 'com.porosh.novapt'
  compileSdk 35
+ buildFeatures { buildConfig true }
  defaultConfig {
   applicationId 'com.porosh.novapt.preview02'
   minSdk 26
   targetSdk 35
+  buildConfigField('boolean','OXE_WAKE_TRIAL',(providers.gradleProperty('oxeWakeTrial').orElse('false').get() == 'true').toString())
   versionCode 2
   versionName '0.2'
  }
@@ -13,4 +15,9 @@ android {
   sourceCompatibility JavaVersion.VERSION_17
   targetCompatibility JavaVersion.VERSION_17
  }
+}
+
+dependencies {
+ implementation 'com.alphacephei:vosk-android:0.3.75@aar'
+ implementation 'net.java.dev.jna:jna:5.18.1@aar'
 }

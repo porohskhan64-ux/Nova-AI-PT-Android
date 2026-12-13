@@ -28,6 +28,10 @@ public final class MainActivity extends Activity implements RecognitionListener 
   private static final String PAGE="file:///android_asset/index.html";
   private final Handler handler=new Handler(Looper.getMainLooper());
   private WebView web;
+  private boolean pageReady=false,wakeOpenRequested=false;
+  private final Runnable startWakeCommand=()->{
+    if(!isFinishing()&&!isDestroyed()&&hasWindowFocus())begin(true);
+  };
   private Runnable pendingAppLaunch;
   private KeyVault vault;
   private boolean offerCloudFallback=false, handlingCloudProposal=false;
@@ -43,6 +47,7 @@ public final class MainActivity extends Activity implements RecognitionListener 
   private boolean offline=true, speaking=false, ttsReady=false, listening=false, awaitingCommand=false;
   @Override public void onCreate(Bundle b){
     super.onCreate(b);
+    takeWakeIntent(getIntent());
     getWindow().setStatusBarColor(0xff080c20);getWindow().setNavigationBarColor(0xff080c20);
     offline=getPreferences(0).getBoolean("offline",true);
     vault=new KeyVault(this);
@@ -56,7 +61,7 @@ public final class MainActivity extends Activity implements RecognitionListener 
     web.getSettings().setAllowContentAccess(false);
     web.setWebViewClient(new WebViewClient(){
       @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest req){return !PAGE.equals(req.getUrl().toString());}
-      @Override public void onPageFinished(WebView v,String url){if(PAGE.equals(url))js("nativeMode("+offline+","+speaking+")");}
+      @Override public void onPageFinished(WebView v,String url){if(PAGE.equals(url)){pageReady=true;js("nativeMode("+offline+","+speaking+")");maybeOpenWakeCommand();}}
     });
     web.addJavascriptInterface(new Bridge(),"OxeNative");
     web.loadUrl(PAGE);
@@ -75,6 +80,7 @@ public final class MainActivity extends Activity implements RecognitionListener 
     @JavascriptInterface public void listen(){runOnUiThread(()->begin(true));}
     @JavascriptInterface public void stop(){runOnUiThread(()->{clearAppPrompt();clearPendingLaunch();cancel();ui(false,"বন্ধ আছে");});}
     @JavascriptInterface public void command(String value){if(value!=null&&value.length()<=220)runOnUiThread(()->execute(value,false));}
+    @JavascriptInterface public void backgroundWake(){runOnUiThread(()->showBackgroundWake());}
     @JavascriptInterface public void apiSettings(){runOnUiThread(()->showKeySettings());}
     @JavascriptInterface public void ask(String query){if(query!=null&&query.length()<=600)runOnUiThread(()->askCloud(query));}
     @JavascriptInterface public void accessibility(){runOnUiThread(()->startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));}
@@ -86,6 +92,46 @@ public final class MainActivity extends Activity implements RecognitionListener 
       speaking=enabled;getPreferences(0).edit().putBoolean("speaking",speaking).apply();
       js("nativeMode("+offline+","+speaking+")");
     });}
+  }
+  @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);takeWakeIntent(intent);maybeOpenWakeCommand();}
+  @Override public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);if(focus)maybeOpenWakeCommand();}
+  private void takeWakeIntent(Intent i){
+    if(i!=null&&i.getBooleanExtra(LocalWakeService.EXTRA_RESUME_COMMAND,false)&&LocalWakeService.WAKE_TOKEN.equals(i.getStringExtra(LocalWakeService.EXTRA_WAKE_TOKEN))){
+      i.removeExtra(LocalWakeService.EXTRA_RESUME_COMMAND);i.removeExtra(LocalWakeService.EXTRA_WAKE_TOKEN);wakeOpenRequested=true;
+    }
+  }
+  private void maybeOpenWakeCommand(){
+    if(!wakeOpenRequested||!pageReady||!hasWindowFocus())return;
+    wakeOpenRequested=false;
+    stopService(new Intent(this,LocalWakeService.class));
+    handler.removeCallbacks(startWakeCommand);
+    handler.postDelayed(startWakeCommand,450);
+  }
+  private void showBackgroundWake(){
+    if(!BuildConfig.OXE_WAKE_TRIAL){reply("ব্যাকগ্রাউন্ড ডাক এই বিল্ডে চালু নেই।");return;}
+    if(LocalWakeService.running){
+      stopService(new Intent(this,LocalWakeService.class));reply("ব্যাকগ্রাউন্ড মাইক বন্ধ করা হয়েছে।");return;
+    }
+    new android.app.AlertDialog.Builder(this).setTitle("অফলাইনে ব্যাকগ্রাউন্ড ডাক যাচাই")
+     .setMessage("আপনি চালু করলে মাইক ব্যাকগ্রাউন্ডে ‘হেই’ এবং O/X/E শুনবে। অডিও রেকর্ড বা আপলোড করা হয় না। নোটিফিকেশনে ‘বন্ধ করুন’ থাকবে। ভুল শোনা সম্ভব; ডাক পেলে কোনো অ্যাপ বা কল নিজে থেকে চালাবে না।")
+     .setNegativeButton("না",null).setPositiveButton("চালু করুন",(d,button)->ensureWakePermissions()).show();
+  }
+  private void ensureWakePermissions(){
+    java.util.ArrayList<String> needed=new java.util.ArrayList<>();
+    if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED)needed.add(Manifest.permission.RECORD_AUDIO);
+    if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)needed.add(Manifest.permission.POST_NOTIFICATIONS);
+    if(!needed.isEmpty()){requestPermissions(needed.toArray(new String[0]),24);return;}
+    handler.postDelayed(this::startVisibleWakeService,250);
+  }
+  private void startVisibleWakeService(){
+    android.app.NotificationManager nm=getSystemService(android.app.NotificationManager.class);
+    if(isFinishing()||!hasWindowFocus())return;
+    if(nm==null||!nm.areNotificationsEnabled()||checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
+      reply("ব্যাকগ্রাউন্ড শ্রবণের জন্য মাইক ও নোটিফিকেশন অনুমতি প্রয়োজন।");return;
+    }
+    cancel();
+    try{startForegroundService(new Intent(this,LocalWakeService.class));reply("ব্যাকগ্রাউন্ড ডাক শোনার চেষ্টা চালু হচ্ছে। নোটিফিকেশন দেখুন।");}
+    catch(RuntimeException denied){reply("এই অবস্থায় ফোন ব্যাকগ্রাউন্ড মাইক চালু করতে দেয়নি।");}
   }
   private void showKeySettings(){
     final android.widget.EditText input=new android.widget.EditText(this);
@@ -147,6 +193,9 @@ public final class MainActivity extends Activity implements RecognitionListener 
   private void begin(boolean resetTurn){
     if(resetTurn)awaitingCommand=false;
     if(listening)return;
+    if(LocalWakeService.running){
+      stopService(new Intent(this,LocalWakeService.class));handler.postDelayed(startWakeCommand,450);return;
+    }
     if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
       requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},10);return;
     }
@@ -171,7 +220,7 @@ public final class MainActivity extends Activity implements RecognitionListener 
       listening=true;ui(true,"মাইক খুলছে…");recognizer.startListening(i);
     }catch(RuntimeException e){cancel();reply("ভয়েস চালু হয়নি। লিখে চেষ্টা করুন।");}
   }
-  @Override public void onRequestPermissionsResult(int r,String[] p,int[] grants){super.onRequestPermissionsResult(r,p,grants);if(r==10&&grants.length>0&&grants[0]==PackageManager.PERMISSION_GRANTED)begin(true);else if(r==10)reply("মাইকের অনুমতি নেই। লিখে কমান্ড দিন।");}
+  @Override public void onRequestPermissionsResult(int r,String[] p,int[] grants){super.onRequestPermissionsResult(r,p,grants);if(r==24){handler.postDelayed(()->{if(hasWindowFocus())startVisibleWakeService();else reply("অ্যাপ সামনে এনে আবার চালু করুন।");},350);return;}if(r==10&&grants.length>0&&grants[0]==PackageManager.PERMISSION_GRANTED)begin(true);else if(r==10)reply("মাইকের অনুমতি নেই। লিখে কমান্ড দিন।");}
   @Override public void onReadyForSpeech(Bundle b){ui(true,"শুনছি…");}
   @Override public void onBeginningOfSpeech(){}
   @Override public void onRmsChanged(float r){}

@@ -104,7 +104,7 @@ document.addEventListener('click',e=>{
  if(['voice','permissions','settings'].includes(b.dataset.dialog)){
   e.stopImmediatePropagation();
   if(b.dataset.dialog==='permissions'){show('Permissions',el('p','মাইক কেবল Start চাপলে খুলবে। স্ক্রল ও অন্য অ্যাপ খোলার সময় ছোট অক্ষি অ্যানিমেশনের জন্য OXE Gestures আলাদাভাবে চালু করা যায়। এটি স্ক্রিন, PIN বা মেসেজ পড়ে না।','hint'),action('OXE Gestures সেটিংস',()=>app.accessibility()));}
-  else if(b.dataset.dialog==='settings'){show('Settings',action('Gemini API Key',()=>app.apiSettings()),action('বাংলা Voice Settings',()=>mode()));}
+  else if(b.dataset.dialog==='settings'){show('Settings',action('Gemini API Key',()=>app.apiSettings()),action('বাংলা Voice Settings',()=>mode()),action('অফলাইন ব্যাকগ্রাউন্ড ডাক',()=>app.backgroundWake()));}
   else mode();return;
  }
  if(b.parentElement?.id==='quick'){

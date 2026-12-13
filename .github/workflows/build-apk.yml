@@ -2,7 +2,7 @@ name: Build Nova AI PT debug APK
 on:
   workflow_dispatch:
   push:
-    branches: [local-first-lab]
+    branches: [background-wake-lab]
 permissions:
   contents: read
 jobs:
@@ -34,7 +34,36 @@ jobs:
           gradle-version: '8.9'
       - name: Test command parser
         run: bash checks/test.sh
-      - run: gradle --no-daemon :app:assembleDebug
+      - name: Stage the official offline model for the lab build
+        shell: bash
+        run: |
+          set -euo pipefail
+          temp="$(mktemp -d)"
+          export OXE_MODEL_ZIP="$temp/model.zip"
+          curl -fLsS --retry 2 --proto '=https' https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip -o "$OXE_MODEL_ZIP"
+          sha256sum "$OXE_MODEL_ZIP"
+          python3 - <<'PY'
+          from pathlib import Path, PurePosixPath
+          from zipfile import ZipFile
+          import os, shutil
+          root=Path('app/src/main/assets/wake_model')
+          n=0
+          with ZipFile(os.environ['OXE_MODEL_ZIP']) as z:
+              for record in z.infolist():
+                  p=PurePosixPath(record.filename)
+                  if record.is_dir() or len(p.parts)<3 or p.parts[0]!='vosk-model-small-en-us-0.15':
+                      continue
+                  if p.parts[1] not in ('am','conf','graph','ivector') or any(v in ('..','.') for v in p.parts):
+                      continue
+                  n+=record.file_size
+                  assert n<75*1024*1024
+                  out=root.joinpath(*p.parts[1:])
+                  out.parent.mkdir(parents=True,exist_ok=True)
+                  with z.open(record) as f,out.open('wb') as o:
+                      shutil.copyfileobj(f,o)
+          assert (root/'am/final.mdl').is_file() and (root/'conf/model.conf').is_file()
+          PY
+      - run: gradle --no-daemon -PoxeWakeTrial=true :app:assembleDebug
       - name: Verify APK
         shell: bash
         run: |
@@ -49,7 +78,7 @@ jobs:
           (cd "$(dirname "$apk")"; sha256sum "$(basename "$apk")" > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
-          name: Nova-AI-PT-local-first-lab
+          name: OXE-background-wake-experimental
           path: |
             app/build/outputs/apk/debug/app-debug.apk
             app/build/outputs/apk/debug/SHA256SUMS.txt
