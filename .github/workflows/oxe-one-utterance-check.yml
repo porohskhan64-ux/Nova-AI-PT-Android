@@ -1,0 +1,81 @@
+name: OXE one-utterance acoustic check
+on:
+  workflow_dispatch:
+  push:
+    branches: [background-wake-lab]
+    paths: [".github/workflows/oxe-one-utterance-check.yml"]
+permissions:
+  contents: read
+jobs:
+  audio:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Test continuous synthetic wake and command audio
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install vosk==0.3.45
+          sudo apt-get update -qq && sudo apt-get install -y -qq espeak-ng
+          curl -fLsS --retry 2 --proto '=https' https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip -o /tmp/oxe-model.zip
+          echo '30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498  /tmp/oxe-model.zip' | sha256sum -c
+          python -m zipfile -e /tmp/oxe-model.zip /tmp
+          python - <<'PY'
+          import audioop, itertools, json, re, subprocess, wave
+          from pathlib import Path
+          from vosk import KaldiRecognizer, Model, SetLogLevel
+          SetLogLevel(-1)
+          service=Path('app/src/main/java/com/porosh/novapt/LocalWakeService.java').read_text()
+          aliases=re.search(r'for\(String phrase:new String\[\]\{([^}]+)\}',service)
+          assert aliases and 'phrase+" [unk]"' in service
+          grammar=['hey '+' '.join(p) for n in (1,2,3) for p in itertools.permutations(('oh','ex','e'),n)]
+          grammar+=re.findall(r'"([^"]+)"',aliases[1])
+          grammar += [s+' [unk]' for s in grammar if s!='[unk]']
+          minimum=float(re.search(r'optDouble\("conf",0\)<([.0-9]+)',service)[1])
+          model=Model('/tmp/vosk-model-small-en-us-0.15')
+          letters={'oh':'o','o':'o','ex':'x','x':'x','e':'e'}
+          def wake_prefix(text):
+              w=text.split()
+              if not 2<=len(w)<=4 or w[0]!='hey':return False
+              if len(w)==2 and w[1] in ('oxe','oxy','akshi'):return True
+              return all(x in letters for x in w[1:]) and len({letters[x] for x in w[1:]})==len(w)-1
+          cases=[
+            ('bn','হেই অক্ষি ইউটিউবটা খুলে দাও','same'),
+            ('bn','হেই অক্ষি টর্চটা চালু করো','same'),
+            ('bn','হেই অক্ষি','wake'),
+            ('en-us','Hey O X E open YouTube','same'),
+            ('en-gb','Hey X open YouTube','same'),
+            ('bn','অক্ষি ইউটিউবটা খুলে দাও','none'),
+            ('bn','হেই না টর্চটা বন্ধ করো','none'),
+            ('en-us','Hey no open YouTube','none'),
+            ('en-gb','Hey oxygen please','none'),
+          ]
+          failed=0
+          for voice, phrase, expected in cases:
+              subprocess.run(['espeak-ng','-v',voice,'-w','/tmp/oxe-fixture.wav',phrase],check=True)
+              with wave.open('/tmp/oxe-fixture.wav','rb') as w:
+                  pcm=audioop.ratecv(w.readframes(w.getnframes()),2,1,w.getframerate(),16000,None)[0]
+              pcm=b'\x00'*8000+pcm+b'\x00'*48000
+              rec=KaldiRecognizer(model,16000,json.dumps(grammar))
+              rec.SetWords(True)
+              results=[]
+              got='none'
+              for i in range(0,len(pcm),1920):
+                  if not rec.AcceptWaveform(pcm[i:i+1920]):continue
+                  result=json.loads(rec.Result())
+                  heard=result.get('text','')
+                  results.append(heard)
+                  prefix,sep,_=heard.partition(' [unk]')
+                  words=result.get('result',[])[:len(prefix.split())]
+                  if wake_prefix(prefix) and len(words)==len(prefix.split()) and all(w.get('conf',0)>=minimum for w in words):
+                      got='same' if sep else 'wake'
+                      break
+              print(json.dumps(dict(phrase=phrase,expected=expected,seen=got,decoded=results),ensure_ascii=False),flush=True)
+              failed += got!=expected
+          print(f'{failed}/{len(cases)} acoustic outcomes did not match',flush=True)
+          assert not failed, 'Do not treat the background wake path as release-ready'
+          PY
