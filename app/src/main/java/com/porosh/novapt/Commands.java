@@ -30,8 +30,8 @@ final class Commands {
       if(rest.isEmpty())return of(Kind.WAKE);
       n=rest;
     }
-    if(n.matches("(?:(?:hey|হেই|হে)\\s+)?(?:oxe|অক্ষি|অক্ষী|অক্সি|অক্সী)"))return of(Kind.WAKE);
-    n=n.replaceFirst("^(?:(?:hey|হেই|হে)\\s+)?(?:oxe|অক্ষি|অক্ষী|অক্সি|অক্সী)\\s*[,;:]?\\s+","");
+    if(n.matches("(?:hey|হেই|হে)\\s+(?:oxe|অক্ষি|অক্ষী|অক্সি|অক্সী)"))return of(Kind.WAKE);
+    n=n.replaceFirst("^(?:hey|হেই|হে)\\s+(?:oxe|অক্ষি|অক্ষী|অক্সি|অক্সী)\\s*[,;:]?\\s+","");
     Matcher ai=Pattern.compile("^(?:এআইকে জিজ্ঞেস করো|জেমিনিকে জিজ্ঞেস করো|gemini ask)\\s*[:,-]?\\s+(.+)$").matcher(n);
     if(ai.matches())return new Command(Kind.ASK,ai.group(1).trim(),"");
     if(n.matches(".*(?:করো না|কোরো না|করবেন না|করিস না|খুলো না|খুলবে না|খুলবেন না|খুলে দিও না|চালিও না|দিও না|যেও না|যাবে না|কর না|dont|don.t|do not).*"))return of(Kind.NO_ACTION);

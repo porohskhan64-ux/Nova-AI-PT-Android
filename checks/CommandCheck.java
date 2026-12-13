@@ -27,8 +27,8 @@ final class CommandCheck {
     expect("টর্চ অন কোরো না",Commands.Kind.NO_ACTION,"");
     expect("ইউটিউব খুলে দিও না",Commands.Kind.NO_ACTION,"");
     expect("আগের ভিডিও স্ক্রল করো",Commands.Kind.UP,"");
-    expect("অক্ষি",Commands.Kind.WAKE,"");
-    expect("OXE",Commands.Kind.WAKE,"");
+    expect("অক্ষি",Commands.Kind.UNKNOWN,"");
+    expect("OXE",Commands.Kind.UNKNOWN,"");
     expect("হেই অক্সি",Commands.Kind.WAKE,"");
     expect("হেই",Commands.Kind.UNKNOWN,"");
     expect("oxygen",Commands.Kind.UNKNOWN,"");
@@ -48,6 +48,7 @@ final class CommandCheck {
     expect("Hey EE",Commands.Kind.UNKNOWN,"");
     expect("Hey E E",Commands.Kind.NO_ACTION,"");
     expect("হেই ও এক্স ই",Commands.Kind.WAKE,"");
-    System.out.println("43 command checks passed");
+    expect("হেই OXE",Commands.Kind.WAKE,"");
+    System.out.println("44 command checks passed");
   }
 }
