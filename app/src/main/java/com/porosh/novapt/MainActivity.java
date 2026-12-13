@@ -28,13 +28,17 @@ public final class MainActivity extends Activity implements RecognitionListener 
   private static final String PAGE="file:///android_asset/index.html";
   private final Handler handler=new Handler(Looper.getMainLooper());
   private WebView web;
+  private KeyVault vault;
+  private final java.util.concurrent.ExecutorService executor=java.util.concurrent.Executors.newSingleThreadExecutor();
+  private boolean cloudBusy=false;
   private SpeechRecognizer recognizer;
   private TextToSpeech speech;
   private boolean offline=true, speaking=false, ttsReady=false, listening=false, awaitingCommand=false;
   @Override public void onCreate(Bundle b){
     super.onCreate(b);
     getWindow().setStatusBarColor(0xff080c20);getWindow().setNavigationBarColor(0xff080c20);
-    offline=getPreferences(0).getBoolean("offline",true);
+    offline=getPreferences(0).getBoolean("offline",false);
+    vault=new KeyVault(this);
     speaking=getPreferences(0).getBoolean("speaking",false);
     web=new WebView(this);web.setBackgroundColor(0xff080c20);setContentView(web);
     if(Build.VERSION.SDK_INT>=35){web.setOnApplyWindowInsetsListener((v,insets)->{android.graphics.Insets edges=insets.getInsets(android.view.WindowInsets.Type.systemBars());v.setPadding(edges.left,edges.top,edges.right,edges.bottom);return insets;});}
@@ -56,6 +60,8 @@ public final class MainActivity extends Activity implements RecognitionListener 
     @JavascriptInterface public void listen(){runOnUiThread(()->begin(true));}
     @JavascriptInterface public void stop(){runOnUiThread(()->{cancel();ui(false,"বন্ধ আছে");});}
     @JavascriptInterface public void command(String value){if(value!=null&&value.length()<=220)runOnUiThread(()->execute(value,false));}
+    @JavascriptInterface public void apiSettings(){runOnUiThread(()->showKeySettings());}
+    @JavascriptInterface public void ask(String query){if(query!=null&&query.length()<=600)runOnUiThread(()->askCloud(query));}
     @JavascriptInterface public void accessibility(){runOnUiThread(()->startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));}
     @JavascriptInterface public void mode(boolean local){runOnUiThread(()->{
       cancel();offline=local;getPreferences(0).edit().putBoolean("offline",offline).apply();js("nativeMode("+offline+","+speaking+")");
@@ -65,6 +71,51 @@ public final class MainActivity extends Activity implements RecognitionListener 
       speaking=enabled;getPreferences(0).edit().putBoolean("speaking",speaking).apply();
       js("nativeMode("+offline+","+speaking+")");
     });}
+  }
+  private void showKeySettings(){
+    final android.widget.EditText input=new android.widget.EditText(this);
+    input.setSingleLine(true);
+    input.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+    input.setSaveEnabled(false);
+    if(Build.VERSION.SDK_INT>=26)input.setImportantForAutofill(android.view.View.IMPORTANT_FOR_AUTOFILL_NO);
+    input.setHint(vault.has()?"কী সেভ আছে · বদলাতে নতুন কী লিখুন":"Gemini API key");
+    android.widget.LinearLayout fields=new android.widget.LinearLayout(this);
+    fields.setOrientation(android.widget.LinearLayout.VERTICAL);
+    int pad=(int)(20*getResources().getDisplayMetrics().density);
+    fields.setPadding(pad,0,pad,0);
+    android.widget.TextView info=new android.widget.TextView(this);
+    info.setText("শুধু Google AI Studio-এর Free Tier প্রকল্পের কী ব্যবহার করুন। AI প্রশ্নের টেক্সট Google-এ যাবে; অ্যাপ খোলা বা টর্চের নির্দেশ যাবে না। কী ফোনেই এনক্রিপ্ট হয়ে থাকবে।");
+    fields.addView(info);fields.addView(input);
+    android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this)
+      .setTitle("Gemini 3.1 Flash-Lite")
+      .setView(fields).setNegativeButton("বন্ধ",null)
+      .setNeutralButton("কী মুছুন",(d,w)->{vault.clear();reply("ফোন থেকে API key সরানো হয়েছে।");})
+      .setPositiveButton("সেভ",null).create();
+    if(dialog.getWindow()!=null)dialog.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+    dialog.setOnShowListener(x->dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+      String key=input.getText().toString().trim();
+      if(!key.matches("[A-Za-z0-9_-]{20,180}")){input.setError("সঠিক Gemini API key লিখুন");return;}
+      try{vault.save(key);input.setText("");dialog.dismiss();reply("API key এই ফোনে সেভ হয়েছে। Chat থেকে AI-কে প্রশ্ন করুন।");}
+      catch(Exception e){input.setError("ফোনে কী সেভ করা গেল না");}
+    }));
+    dialog.show();
+  }
+  private void askCloud(String text){
+    final String prompt=text.trim();
+    if(prompt.isEmpty()||prompt.length()>600){reply("৬০০ অক্ষরের মধ্যে প্রশ্ন লিখুন।");return;}
+    if(!vault.has()){reply("আগে Settings থেকে Gemini API key সেভ করুন।");return;}
+    if(cloudBusy){reply("আগের প্রশ্নের উত্তর আসছে।");return;}
+    cloudBusy=true;js("nativeChat()");
+    ui(true,"Gemini উত্তর তৈরি করছে…");
+    executor.execute(()->{
+      String answer;
+      try{
+        String key=vault.read();
+        answer=key==null?"API key পাওয়া যায়নি।":GeminiClient.ask(key,prompt);
+      }catch(Exception e){answer="Gemini-তে সংযোগ বা কী পড়া যায়নি। সেটিংস এবং নেটওয়ার্ক দেখুন।";}
+      final String result=answer;
+      runOnUiThread(()->{cloudBusy=false;if(!isDestroyed()&&!isFinishing())reply(result);});
+    });
   }
   private void js(String code){if(web!=null)web.evaluateJavascript("window."+code,null);}
   private void ui(boolean active,String message){js("nativeState("+active+","+JSONObject.quote(message)+")");}
@@ -126,6 +177,12 @@ public final class MainActivity extends Activity implements RecognitionListener 
           if(spoken&&!awaitingCommand){awaitingCommand=true;ui(true,"Nova প্রস্তুত। নির্দেশ দিন।");handler.postDelayed(()->{if(awaitingCommand)begin(false);},320);}
           else {awaitingCommand=false;reply("Nova প্রস্তুত। Start চেপে নির্দেশ দিন।");}
           return;
+        case HOME:
+          awaitingCommand=false;
+          startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+          reply("হোম স্ক্রিনে গিয়েছি। কোনো অ্যাপ Force stop করা হয়নি।");return;
+        case ASK:
+          awaitingCommand=false;askCloud(c.arg);return;
         case DIAL:
           awaitingCommand=false;
           startActivity(new Intent(Intent.ACTION_DIAL,Uri.fromParts("tel",c.arg,null)));
@@ -185,5 +242,5 @@ public final class MainActivity extends Activity implements RecognitionListener 
     startActivity(launch);reply("অ্যাপ খোলা হয়েছে।");
   }
   @Override protected void onStop(){super.onStop();cancel();}
-  @Override protected void onDestroy(){handler.removeCallbacksAndMessages(null);cancel();if(speech!=null){speech.shutdown();speech=null;}if(web!=null){web.removeJavascriptInterface("NovaNative");web.destroy();web=null;}super.onDestroy();}
+  @Override protected void onDestroy(){handler.removeCallbacksAndMessages(null);executor.shutdownNow();cancel();if(speech!=null){speech.shutdown();speech=null;}if(web!=null){web.removeJavascriptInterface("NovaNative");web.destroy();web=null;}super.onDestroy();}
 }

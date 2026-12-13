@@ -17,6 +17,9 @@ final class CommandCheck {
     expect("ডানে যাও",Commands.Kind.RIGHT,"");
     expect("ইউটিউব এ গান সার্চ করো",Commands.Kind.SEARCH,"ইউটিউব");
     expect("আমার সব ডেটা মুছে দাও",Commands.Kind.UNKNOWN,"");
-    System.out.println("12 command checks passed");
+    expect("এই অ্যাপটা বন্ধ করো",Commands.Kind.HOME,"");
+    expect("হোম স্ক্রিনে যাও",Commands.Kind.HOME,"");
+    expect("এআইকে জিজ্ঞেস করো বাংলাদেশের রাজধানী কী",Commands.Kind.ASK,"বাংলাদেশের রাজধানী কী");
+    System.out.println("15 command checks passed");
   }
 }
