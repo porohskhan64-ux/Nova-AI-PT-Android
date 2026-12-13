@@ -45,6 +45,7 @@ jobs:
           "$tools/aapt2" dump badging "$apk" > /tmp/nova-badging.txt
           grep -F "name='com.porosh.novapt.preview02'" /tmp/nova-badging.txt
           grep -F "versionName='0.2'" /tmp/nova-badging.txt
+          grep -Fx "application-label:'OXEE'" /tmp/nova-badging.txt
           (cd "$(dirname "$apk")"; sha256sum "$(basename "$apk")" > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
