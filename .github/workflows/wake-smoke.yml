@@ -18,18 +18,18 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python -m pip install 'sherpa-onnx==1.12.39' 'numpy==1.26.4' 'sentencepiece==0.2.0'
+          python -m pip install 'sherpa-onnx==1.12.39' 'numpy==1.26.4'
           sudo apt-get update
           sudo apt-get install -y espeak-ng
-          root=sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01
+          root=sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20
           curl --fail --silent --show-error --location --proto '=https' --retry 2 "https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/$root.tar.bz2" -o model.tar.bz2
           sha256sum model.tar.bz2 > MODEL_SHA256.txt
           python - <<'PY'
           from pathlib import PurePosixPath
           import tarfile
-          root = 'sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01'
-          names = [f'{role}-epoch-12-avg-2-chunk-16-left-64.int8.onnx' for role in ('encoder','decoder','joiner')]
-          names += ['tokens.txt','bpe.model']
+          root = 'sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20'
+          names = [f'{role}-epoch-13-avg-2-chunk-16-left-64'+('.onnx' if role=='decoder' else '.int8.onnx') for role in ('encoder','decoder','joiner')]
+          names += ['tokens.txt','en.phone']
           with tarfile.open('model.tar.bz2', 'r:bz2') as t:
               for name in names:
                   member = t.getmember(str(PurePosixPath(root) / name))
@@ -38,15 +38,18 @@ jobs:
           PY
           python - <<'PY'
           from pathlib import Path
-          import sentencepiece as spm
-          root = Path('sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01')
-          processor = spm.SentencePieceProcessor(model_file=str(root / 'bpe.model'))
+          root = Path('sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20')
+          lex={}
+          for line in (root / 'en.phone').read_text(encoding='utf-8').splitlines():
+              parts=line.split()
+              if len(parts)>1:
+                  lex.setdefault(parts[0].upper(),parts[1:])
           valid = {line.rsplit(maxsplit=1)[0] for line in (root / 'tokens.txt').read_text().splitlines() if line.strip()}
           lines = []
           for phrase, label in [('HEY NOVA','HEY_NOVA'), ('NOVA','NOVA')]:
-              encoded = processor.encode(phrase, out_type=str)
-              assert encoded and all(token in valid and token != '<unk>' for token in encoded), encoded
-              lines.append(' '.join(encoded) + ' @' + label)
+              phones=[p for word in phrase.split() for p in lex[word]]
+              assert phones and all(p in valid for p in phones), phones
+              lines.append(' '.join(phones) + ' @' + label)
           Path('keywords.txt').write_text(chr(10).join(lines) + chr(10))
           print(Path('keywords.txt').read_text())
           PY
@@ -61,11 +64,11 @@ jobs:
           from pathlib import Path
           import numpy as np
           import sherpa_onnx
-          root = Path('sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01')
+          root = Path('sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20')
           def build(threshold, score):
               return sherpa_onnx.KeywordSpotter(
                   tokens=str(root/'tokens.txt'),
-                  **{name:str(root/f'{name}-epoch-12-avg-2-chunk-16-left-64.int8.onnx')
+                  **{name:str(root/(f'{name}-epoch-13-avg-2-chunk-16-left-64'+('.onnx' if name=='decoder' else '.int8.onnx')))
                      for name in ('encoder','decoder','joiner')},
                   num_threads=1, provider='cpu', keywords_file='keywords.txt',
                   keywords_threshold=threshold, keywords_score=score,
