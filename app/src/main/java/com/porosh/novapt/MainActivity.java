@@ -28,6 +28,7 @@ public final class MainActivity extends Activity implements RecognitionListener 
   private static final String PAGE="file:///android_asset/index.html";
   private final Handler handler=new Handler(Looper.getMainLooper());
   private WebView web;
+  private Runnable pendingAppLaunch;
   private KeyVault vault;
   private boolean offerCloudFallback=false, handlingCloudProposal=false;
   private android.app.AlertDialog appAsk;
@@ -72,7 +73,7 @@ public final class MainActivity extends Activity implements RecognitionListener 
   }
   public final class Bridge {
     @JavascriptInterface public void listen(){runOnUiThread(()->begin(true));}
-    @JavascriptInterface public void stop(){runOnUiThread(()->{clearAppPrompt();cancel();ui(false,"বন্ধ আছে");});}
+    @JavascriptInterface public void stop(){runOnUiThread(()->{clearAppPrompt();clearPendingLaunch();cancel();ui(false,"বন্ধ আছে");});}
     @JavascriptInterface public void command(String value){if(value!=null&&value.length()<=220)runOnUiThread(()->execute(value,false));}
     @JavascriptInterface public void apiSettings(){runOnUiThread(()->showKeySettings());}
     @JavascriptInterface public void ask(String query){if(query!=null&&query.length()<=600)runOnUiThread(()->askCloud(query));}
@@ -398,8 +399,29 @@ public final class MainActivity extends Activity implements RecognitionListener 
     }
     launch=pm.getLaunchIntentForPackage(target);
     if(launch==null){reply("অ্যাপটি ইনস্টল নেই অথবা খোলা যাচ্ছে না।");return;}
-    startActivity(launch);reply(label+" খোলা হয়েছে।");
+    if(!android.animation.ValueAnimator.areAnimatorsEnabled()){
+      startActivity(launch);reply(label+" খোলা হয়েছে।");return;
+    }
+    clearPendingLaunch();
+    js("nativeLaunchCue()");
+    final Intent destination=launch;
+    pendingAppLaunch=()->{
+      pendingAppLaunch=null;
+      if(isFinishing()||isDestroyed()||!hasWindowFocus())return;
+      try{
+        startActivity(destination);
+        reply(label+" খোলা হয়েছে।");
+        handler.postDelayed(()->{
+          SwipeService service=SwipeService.current;
+          if(service!=null)service.showAppSwitchCue();
+        },130);
+      }catch(RuntimeException e){reply("অ্যাপটি খোলা যায়নি।");}
+    };
+    handler.postDelayed(pendingAppLaunch,230);
   }
-  @Override protected void onStop(){super.onStop();clearAppPrompt();cancel();}
+  private void clearPendingLaunch(){
+    if(pendingAppLaunch!=null){handler.removeCallbacks(pendingAppLaunch);pendingAppLaunch=null;}
+  }
+  @Override protected void onStop(){super.onStop();clearPendingLaunch();clearAppPrompt();cancel();}
   @Override protected void onDestroy(){handler.removeCallbacksAndMessages(null);executor.shutdownNow();cancel();if(speech!=null){speech.shutdown();speech=null;}if(web!=null){web.removeJavascriptInterface("NovaNative");web.destroy();web=null;}super.onDestroy();}
 }

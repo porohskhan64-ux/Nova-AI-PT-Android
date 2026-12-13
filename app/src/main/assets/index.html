@@ -4,6 +4,9 @@
 .art img{transform-origin:50% 59%;transition:filter .35s ease;will-change:transform}.idle .art img{animation:novaDrift 6s ease-in-out infinite}.pulse .art img{animation:novaListen 2.4s ease-in-out infinite}.art:after{height:2px;bottom:15px;box-shadow:0 0 12px 2px #48c8fa65;opacity:.6}.pulse .voice{border-color:#7df5ff;box-shadow:inset 0 0 15px #3acafa19,0 0 12px #2aa7ed32}.native-active::after{inset:4px;border-radius:20px;box-shadow:inset 0 0 18px #25dcfc70,0 0 8px #b952ff65;animation:edgeBreathe 2.4s ease-in-out infinite}.native-thinking::after{border-color:#bd85ff;box-shadow:inset 0 0 18px #af60ff70,0 0 8px #b952ff70}.ask-cloud{margin-top:8px;background:#251c47;border-color:#ad80fb}.swipe-shortcut{margin-top:10px}
 @keyframes novaDrift{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}@keyframes novaListen{0%,100%{transform:scale(1);filter:brightness(1.025)}50%{transform:scale(1.018);filter:brightness(1.12)}}@keyframes edgeBreathe{0%,100%{opacity:.52}50%{opacity:1}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.nova-switch-cue{pointer-events:none!important;position:fixed;z-index:13;border-radius:50%;object-fit:cover;border:1px solid #79ebff;box-shadow:0 0 17px #22dbff7d,0 0 34px #a363ff53;background:#0a1025;transform-origin:top left}
+#shell.nova-wake-arrival::before{content:"";position:fixed;inset:3px;z-index:12;pointer-events:none;border-radius:22px;border:2px solid #adf5ff;box-shadow:inset 0 0 18px #2fcdf6b0,inset 0 0 43px #795aff66,0 0 12px #57cadf8f;animation:novaLaserArrival 1030ms cubic-bezier(.21,.72,.31,1) both}
+@keyframes novaLaserArrival{0%{opacity:0;transform:scale(.98)}32%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(1)}}@media(prefers-reduced-motion:reduce){.nova-switch-cue,#shell.nova-wake-arrival::before{display:none}}
 </style><link rel="icon" href="asset-0.webp"></head><body><main class="shell idle" id="shell"><div class="inner"><header class="top"><button type="button" class="symbol" data-dialog="menu" aria-label="মেনু">☰</button><div class="brand"><h1>Nova AI ✦</h1><p>Your Personal AI Assistant</p></div><button type="button" class="symbol" data-dialog="mode" aria-label="ডিজাইন মোড">✦</button></header><div class="demo">NOVA AI PT · ANDROID 0.2</div>
 <section class="pane" id="home" role="tabpanel"><div class="art"><img id="robotA" src="asset-1.webp" alt="নীল-বেগুনি আলোয় Nova রোবট"><img id="robotB" src="asset-2.webp" alt="রিংয়ের মাঝে Nova রোবট" hidden></div><div class="voice" aria-live="polite"><strong id="voiceTitle">Hey Nova...</strong><span id="voiceText">Start চাপুন, আমি শুনছি</span></div><p class="status">অফলাইন ভয়েস · ডিভাইস সমর্থন সাপেক্ষে</p><div class="controls"><button class="start" data-sim="listen" aria-pressed="false">▶ Start</button><button class="stop" data-sim="stop" aria-pressed="false">Ⅱ Stop</button><button class="resume" data-sim="resume" aria-pressed="false">↻ Resume</button></div><div class="cards"><button class="card" data-dialog="name"><strong>♙ Assistant Name</strong><span id="nameTag">Nova</span></button><button class="card" data-dialog="voice"><strong>Voice Settings</strong><span id="voiceTag">Neural Bangla</span></button><button class="card" data-dialog="permissions"><strong>Permissions</strong><span>Required Access</span></button><button class="card" data-dialog="settings"><strong>⚙ Settings</strong><span>AI, Language, Theme</span></button></div><h2 class="qtitle">Quick Actions</h2><div class="quick" id="quick"></div></section>
 <section class="pane detail" id="chat" role="tabpanel" hidden><h2>Chat</h2><p class="hint">অ্যাপ খোলা বা টর্চের জন্য “কমান্ড” চাপুন। সাধারণ বাংলা প্রশ্নের উত্তর পেতে “Gemini-কে প্রশ্ন” চাপুন।</p><div class="chatlog" id="log" aria-live="polite"><p class="bubble">উদাহরণ: “টর্চ অন করো” বা “অ্যাপ খুলে দাও”</p></div><form class="form" id="command"><input id="line" aria-label="নির্দেশ" maxlength="200" placeholder="বাংলায় লিখুন…" required><button class="primary">কমান্ড</button></form><button class="primary ask-cloud" id="askCloud" type="button">✦ Gemini-কে প্রশ্ন</button></section>
@@ -50,7 +53,27 @@ $('command').addEventListener('submit',e=>{e.preventDefault();const value=$('lin
 const app=window.NovaNative;
 let local=true,tts=false;
 window.nativeMode=(l,t)=>{local=l;tts=t;$('voiceTag').textContent=l?'অফলাইন · Android':'Android ভয়েস সেবা';document.querySelector('.status').textContent=l?'অফলাইন ভয়েস · ডিভাইস সমর্থন সাপেক্ষে':'সিস্টেম ভয়েস · সেবাটি নেটওয়ার্ক ব্যবহার করতে পারে';};
-window.nativeState=(active,message)=>{$('voiceText').textContent=message;$('floating').textContent='● '+message;$('shell').classList.toggle('pulse',active);$('shell').classList.toggle('native-active',active);$('shell').classList.toggle('native-thinking',active&&message.includes('Gemini'));$('shell').classList.toggle('idle',!active);};
+let wakeFlash=0;
+window.nativeLaunchCue=()=>{
+ if(window.matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+ const source=$('robotA').hidden?$('robotB'):$('robotA');
+ const rect=source.getBoundingClientRect();
+ if(!rect.width||!rect.height)return;
+ const dot=new Image(), size=Math.min(136,rect.width*.55);
+ Object.assign(dot.style,{left:(rect.left+(rect.width-size)/2)+'px',top:(rect.top+(rect.height-size)/2)+'px',width:size+'px',height:size+'px'});
+ dot.className='nova-switch-cue';dot.src=source.src;dot.alt='';dot.setAttribute('aria-hidden','true');
+ document.body.append(dot);
+ if(dot.animate){const end=Math.max(10,window.innerWidth-52);dot.animate([
+  {opacity:.96,transform:'translate(0,0) scale(1) rotate(-3deg)'},
+  {opacity:.78,transform:'translate('+(end-parseFloat(dot.style.left))+'px,'+(105-parseFloat(dot.style.top))+'px) scale('+String(40/size)+') rotate(4deg)'}
+ ],{duration:225,easing:'cubic-bezier(.24,.75,.28,1)',fill:'forwards'});}
+ setTimeout(()=>dot.remove(),300);
+};
+window.nativeState=(active,message)=>{
+ if(active&&message.startsWith('শুনছি')){
+   const shell=$('shell');shell.classList.remove('nova-wake-arrival');void shell.offsetWidth;shell.classList.add('nova-wake-arrival');
+   clearTimeout(wakeFlash);wakeFlash=setTimeout(()=>shell.classList.remove('nova-wake-arrival'),1060);
+ }$('voiceText').textContent=message;$('floating').textContent='● '+message;$('shell').classList.toggle('pulse',active);$('shell').classList.toggle('native-active',active);$('shell').classList.toggle('native-thinking',active&&message.includes('Gemini'));$('shell').classList.toggle('idle',!active);};
 function logMsg(text,me){const log=$('log');log.append(el('p',text,me?'bubble me':'bubble'));while(log.children.length>15)log.firstElementChild.remove();}
 window.nativeReply=text=>logMsg(text,false);window.nativeHeard=text=>logMsg(text,true);window.nativeChat=()=>tab('chat');
 function action(title,cb){let b=el('button',title,'primary');b.type='button';b.onclick=()=>{d.close();cb()};return b}
@@ -65,7 +88,7 @@ document.addEventListener('click',e=>{
  }
  if(['voice','permissions','settings'].includes(b.dataset.dialog)){
   e.stopImmediatePropagation();
-  if(b.dataset.dialog==='permissions'){show('Permissions',el('p','মাইক কেবল Start চাপলে খুলবে। স্ক্রলের জন্য Nova Gestures আলাদাভাবে চালু করা যায়। এটি স্ক্রিন, PIN বা মেসেজ পড়ে না।','hint'),action('Nova Gestures সেটিংস',()=>app.accessibility()));}
+  if(b.dataset.dialog==='permissions'){show('Permissions',el('p','মাইক কেবল Start চাপলে খুলবে। স্ক্রল ও অন্য অ্যাপ খোলার সময় ছোট Nova অ্যানিমেশনের জন্য Nova Gestures আলাদাভাবে চালু করা যায়। এটি স্ক্রিন, PIN বা মেসেজ পড়ে না।','hint'),action('Nova Gestures সেটিংস',()=>app.accessibility()));}
   else if(b.dataset.dialog==='settings'){show('Settings',action('Gemini API Key',()=>app.apiSettings()),action('বাংলা Voice Settings',()=>mode()));}
   else mode();return;
  }

@@ -1,1 +1,1 @@
-<resources><string name="gesture_description">Only sends a swipe when you explicitly issue a Nova scroll command. Nova does not read your screen.</string></resources>
+<resources><string name="gesture_description">Sends only requested swipes and shows a brief, non-touchable Nova animation after an app you selected opens. Nova does not read your screen.</string></resources>
