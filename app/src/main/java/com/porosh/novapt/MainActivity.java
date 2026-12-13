@@ -58,7 +58,7 @@ public final class MainActivity extends Activity implements RecognitionListener 
       @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest req){return !PAGE.equals(req.getUrl().toString());}
       @Override public void onPageFinished(WebView v,String url){if(PAGE.equals(url))js("nativeMode("+offline+","+speaking+")");}
     });
-    web.addJavascriptInterface(new Bridge(),"NovaNative");
+    web.addJavascriptInterface(new Bridge(),"OxeeNative");
     web.loadUrl(PAGE);
     speech=new TextToSpeech(this,status->{
       if(status==TextToSpeech.SUCCESS && speech!=null){
@@ -423,5 +423,5 @@ public final class MainActivity extends Activity implements RecognitionListener 
     if(pendingAppLaunch!=null){handler.removeCallbacks(pendingAppLaunch);pendingAppLaunch=null;}
   }
   @Override protected void onStop(){super.onStop();clearPendingLaunch();clearAppPrompt();cancel();}
-  @Override protected void onDestroy(){handler.removeCallbacksAndMessages(null);executor.shutdownNow();cancel();if(speech!=null){speech.shutdown();speech=null;}if(web!=null){web.removeJavascriptInterface("NovaNative");web.destroy();web=null;}super.onDestroy();}
+  @Override protected void onDestroy(){handler.removeCallbacksAndMessages(null);executor.shutdownNow();cancel();if(speech!=null){speech.shutdown();speech=null;}if(web!=null){web.removeJavascriptInterface("OxeeNative");web.destroy();web=null;}super.onDestroy();}
 }

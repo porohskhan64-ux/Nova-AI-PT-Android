@@ -60,7 +60,7 @@ public final class SwipeService extends AccessibilityService {
     cornerCue=badge;
     final Runnable fade=()->{
       if(cornerCue!=badge)return;
-      badge.animate().alpha(0f).scaleX(.30f).scaleY(.30f).setStartDelay(0)
+      badge.animate().alpha(0f).scaleX(.08f).scaleY(.08f).setStartDelay(0)
         .setDuration(300).withEndAction(removeCue).start();
     };
     final float[] touch=new float[2];
