@@ -204,7 +204,7 @@ public final class LocalWakeService extends Service {
  private void finishBackgroundCommand(String message){
   if(commandRecognizer==null)return;
   clearCommand();
-  if(active){detected(message);main.postDelayed(this::startWorker,700);}
+  if(active){if(message!=null)detected(message);main.postDelayed(this::startWorker,700);}
  }
  private String runOnlySafeCommand(String text){
   Commands.Command c=Commands.parse(text);
@@ -224,7 +224,8 @@ public final class LocalWakeService extends Service {
      if(lock!=null&&lock.isKeyguardLocked())return "স্ক্রল হয়নি · স্ক্রিন লক";
      SwipeService gestures=SwipeService.current;
      return gestures!=null&&gestures.swipe(c.kind)?"স্ক্রল নির্দেশ পাঠানো হয়েছে":"স্ক্রলের জন্য OXE Gestures চালু করতে হবে";
-    case OPEN:case SEARCH:case DIAL: return "এই কাজের আগে অ্যাপ খুলে নিশ্চিত করতে হবে";
+    case OPEN:return offerApp(c.arg)?null:"অ্যাপের নাম নিশ্চিত করা যায়নি";
+    case SEARCH:case DIAL:return "এই কাজের আগে OXE-তে নির্দেশ নিশ্চিত করতে হবে";
     case NO_ACTION:return "কোনো কাজ করা হয়নি";
     default:return "ব্যাকগ্রাউন্ডে এই নির্দেশটি চালু নেই";
    }
@@ -243,6 +244,41 @@ public final class LocalWakeService extends Service {
    while(active&&(n=in.read(bytes))!=-1)file.write(bytes,0,n);
    if(!active)throw new java.io.IOException("model cancelled");
   }
+ }
+ private boolean offerApp(String name){
+  String normalized=AppNameMatcher.normalize(name);
+  String pkg=null;
+  if(normalized.matches("youtube|ইউটিউব"))pkg="com.google.android.youtube";
+  else if(normalized.matches("whatsapp|হোয়াটসঅ্যাপ|হোয়াটসঅ্যাপ|ওয়াটসঅ্যাপ"))pkg="com.whatsapp";
+  else if(normalized.matches("facebook|ফেসবুক"))pkg="com.facebook.katana";
+  else if(normalized.matches("messenger|মেসেঞ্জার"))pkg="com.facebook.orca";
+  PackageManager manager=getPackageManager();
+  if(pkg==null){
+    Intent list=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+    for(android.content.pm.ResolveInfo item:manager.queryIntentActivities(list,0)){
+      if(item.activityInfo==null||!item.activityInfo.exported||getPackageName().equals(item.activityInfo.packageName))continue;
+      CharSequence label=item.loadLabel(manager);
+      if(label!=null&&AppNameMatcher.normalize(label.toString()).equals(normalized)){
+        String target=item.activityInfo.packageName;
+        if(pkg!=null&&!pkg.equals(target))return false;
+        pkg=target;
+      }
+    }
+  }
+  if(pkg==null||pkg.equals(getPackageName()))return false;
+  Intent launch=manager.getLaunchIntentForPackage(pkg);
+  if(launch==null)return false;
+  CharSequence label=name;
+  try{label=manager.getApplicationLabel(manager.getApplicationInfo(pkg,0));}
+  catch(PackageManager.NameNotFoundException ignored){}
+  PendingIntent open=PendingIntent.getActivity(this,120,launch,PendingIntent.FLAG_CANCEL_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+  NotificationManager managerN=getSystemService(NotificationManager.class);
+  if(managerN==null||!managerN.areNotificationsEnabled())return false;
+  managerN.notify(HIT_ID,new Notification.Builder(this,HIT).setSmallIcon(android.R.drawable.ic_btn_speak_now)
+    .setContentTitle("OXE · "+label+" খুলবেন?").setContentText("নির্দেশটা আবার বলতে হবে না। নিশ্চিত হলে খুলুন চাপুন।")
+    .setContentIntent(open).addAction(new Notification.Action.Builder(null,"খুলুন",open).build())
+    .setAutoCancel(true).setTimeoutAfter(12000).setVisibility(Notification.VISIBILITY_PRIVATE).build());
+  return true;
  }
  @Override public void onDestroy(){
   active=false;running=false;main.removeCallbacksAndMessages(null);clearCommand();
