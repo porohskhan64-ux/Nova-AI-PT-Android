@@ -204,8 +204,8 @@ public final class MainActivity extends Activity implements RecognitionListener 
     try{
       switch(c.kind){
         case WAKE:
-          if(spoken&&!awaitingCommand){awaitingCommand=true;ui(true,"Nova প্রস্তুত। নির্দেশ দিন।");handler.postDelayed(()->{if(awaitingCommand)begin(false);},320);}
-          else {awaitingCommand=false;reply("Nova প্রস্তুত। Start চেপে নির্দেশ দিন।");}
+          if(spoken&&!awaitingCommand){awaitingCommand=true;ui(true,"অক্ষি প্রস্তুত। নির্দেশ দিন।");handler.postDelayed(()->{if(awaitingCommand)begin(false);},320);}
+          else {awaitingCommand=false;reply("অক্ষি প্রস্তুত। Start চেপে নির্দেশ দিন।");}
           return;
         case HOME:
           awaitingCommand=false;
@@ -225,7 +225,7 @@ public final class MainActivity extends Activity implements RecognitionListener 
           awaitingCommand=false;openApp(c.arg,c.kind==Commands.Kind.SEARCH?c.extra:null,spoken);return;
         case UP:case DOWN:case LEFT:case RIGHT:
           awaitingCommand=false;
-          if(SwipeService.current==null){reply("স্ক্রলের জন্য Permissions থেকে Nova Gestures চালু করুন।");return;}
+          if(SwipeService.current==null){reply("স্ক্রলের জন্য Permissions থেকে OXEE Gestures চালু করুন।");return;}
           if(!moveTaskToBack(true)){reply("আগের অ্যাপ সামনে আনা যায়নি।");return;}
           handler.postDelayed(()->{SwipeService service=SwipeService.current;if(service!=null)service.swipe(c.kind);},500);return;
         default:awaitingCommand=false;unknownCommand(input);
