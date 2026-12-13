@@ -20,8 +20,8 @@ final class CommandCheck {
     expect("এই অ্যাপটা বন্ধ করো",Commands.Kind.HOME,"");
     expect("হোম স্ক্রিনে যাও",Commands.Kind.HOME,"");
     expect("এআইকে জিজ্ঞেস করো বাংলাদেশের রাজধানী কী",Commands.Kind.ASK,"বাংলাদেশের রাজধানী কী");
-    expect("দয়া করে ইউটিউবটা খুলে দাও",Commands.Kind.OPEN,"ইউটিউব");
-    expect("হেই নোভা একটু জিমেইল অ্যাপটা খুলে দিন",Commands.Kind.OPEN,"জিমেইল");
+    expect("হেই নোভা ইউটিউবটা open করো",Commands.Kind.OPEN,"ইউটিউব");
+    expect("হেই নোভা WhatsApp টা open করো",Commands.Kind.OPEN,"whatsapp");
     expect("ফ্ল্যাশ লাইট অন করো",Commands.Kind.TORCH_ON,"");
     expect("টর্চটা নিভাও",Commands.Kind.TORCH_OFF,"");
     expect("টর্চ অন কোরো না",Commands.Kind.NO_ACTION,"");

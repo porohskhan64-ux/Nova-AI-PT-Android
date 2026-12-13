@@ -294,10 +294,21 @@ public final class MainActivity extends Activity implements RecognitionListener 
     else if(q.matches("camera|ক্যামেরা"))target=""; // Standard camera intent when opening.
     else if(q.matches("gmail|জিমেইল|জিমেল"))target="com.google.android.gm";
     else if(q.matches("maps|googlemaps|ম্যাপস|গুগলম্যাপস"))target="com.google.android.apps.maps";
-    if(q.matches("settings|সেটিংস|সেটিং")&&query==null){startActivity(new Intent(Settings.ACTION_SETTINGS));reply("ফোনের Settings খোলা হয়েছে।");return;}
-    if("".equals(target)&&query==null){startActivity(new Intent("android.media.action.IMAGE_CAPTURE"));reply("ক্যামেরা খোলা হয়েছে।");return;}
+    if(q.matches("settings|সেটিংস|সেটিং")&&query==null){openRecognized("@settings","Settings",null,spoken);return;}
+    if("".equals(target)&&query==null){openRecognized("@camera","Camera",null,spoken);return;}
     if(target==null){matchInstalled(arg,query,spoken);return;}
-    launchPackage(target,arg,query);
+    String label=arg;
+    try{
+      PackageManager manager=getPackageManager();
+      CharSequence installed=manager.getApplicationLabel(manager.getApplicationInfo(target,0));
+      if(installed!=null&&installed.length()>0)label=installed.toString();
+    }catch(PackageManager.NameNotFoundException ignored){}
+    openRecognized(target,label,query,spoken);
+  }
+  private void openRecognized(String target,String label,String query,boolean spoken){
+    if(AppNameMatcher.requiresConfirmation(spoken,false,1.0f)){
+      confirmApp(new AppNameMatcher.Candidate(target,label),query,spoken);
+    }else launchPackage(target,label,query);
   }
   private void matchInstalled(String spokenName,String query,boolean spoken){
     Intent launcher=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
@@ -322,7 +333,7 @@ public final class MainActivity extends Activity implements RecognitionListener 
       else reply("এই নামে ইনস্টল করা কোনো অ্যাপ মেলেনি। অ্যাপের আইকনের নিচের নামটা বলুন।");
       return;
     }
-    if(!crossScript&&AppNameMatcher.canAutoOpen(hits)&&hits.get(0).score==1.0f){
+    if(AppNameMatcher.canAutoOpen(hits)&&!AppNameMatcher.requiresConfirmation(spoken,crossScript,hits.get(0).score)){
       AppNameMatcher.Candidate hit=hits.get(0).value;
       launchPackage(hit.id,hit.label,query);return;
     }
@@ -373,6 +384,13 @@ public final class MainActivity extends Activity implements RecognitionListener 
     PackageManager pm=getPackageManager();
     Intent launch;
     if(target==null||target.isEmpty()){reply("ঠিক এই নামে কোনো সমর্থিত অ্যাপ পাওয়া যায়নি।");return;}
+    if("@settings".equals(target)||"@camera".equals(target)){
+      try{
+        startActivity(new Intent("@settings".equals(target)?Settings.ACTION_SETTINGS:"android.media.action.IMAGE_CAPTURE"));
+        reply(label+" খোলা হয়েছে।");
+      }catch(android.content.ActivityNotFoundException e){reply("এই ফোনে অ্যাপটি খোলা যায়নি।");}
+      return;
+    }
     if(query!=null){
       Intent find=new Intent(Intent.ACTION_SEARCH).setPackage(target).putExtra(android.app.SearchManager.QUERY,query);
       if(find.resolveActivity(pm)==null){reply("এই অ্যাপ বাইরে থেকে সার্চ নিতে দেয় না।");return;}

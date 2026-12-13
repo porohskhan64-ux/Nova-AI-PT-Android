@@ -18,6 +18,10 @@ final class AppNameCheck {
   test(AppNameMatcher.confirmation("হ্যাঁ!")==1);
   test(AppNameMatcher.confirmation("না।")==-1);
   test(AppNameMatcher.confirmation("জানি না")==0);
-  System.out.println("9 app name and voice confirmation checks passed");
+  test(AppNameMatcher.requiresConfirmation(true,false,1.0f));
+  test(!AppNameMatcher.requiresConfirmation(false,false,1.0f));
+  test(AppNameMatcher.requiresConfirmation(false,true,1.0f));
+  test(AppNameMatcher.requiresConfirmation(false,false,.87f));
+  System.out.println("13 app name and voice confirmation checks passed");
  }
 }

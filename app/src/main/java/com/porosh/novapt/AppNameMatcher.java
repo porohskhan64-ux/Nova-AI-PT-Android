@@ -40,6 +40,9 @@ final class AppNameMatcher {
   if(clean.matches("না|জিনা|নাহ|no|খুলোনা|খুলবেনা"))return -1;
   return 0;
  }
+ static boolean requiresConfirmation(boolean spoken,boolean crossScript,float score){
+  return spoken || crossScript || score<1.0f;
+ }
  static boolean canAutoOpen(List<Match> matches){
   if(matches.isEmpty())return false;
   float best=matches.get(0).score;
