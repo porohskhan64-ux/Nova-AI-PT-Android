@@ -11,8 +11,19 @@ final class Commands {
   }
   static Command of(Kind k){return new Command(k,"","");}
   static String digits(String s){StringBuilder b=new StringBuilder();for(char c:s.toCharArray()){int d=Character.digit(c,10);b.append(d>=0?(char)('0'+d):c);}return b.toString();}
+  // Fragments only count after a deliberate greeting and must be whole tokens.
+  private static final String WAKE_PART="(?:o|x|e[\\s-]+e|ee|ও|এক্স|ই[\\s-]+ই)";
+  private static final Pattern PARTIAL_WAKE=Pattern.compile(
+    "^(?:hey|হেই|হে)(?:\\s+|\\s*[,;:]\\s*)"
+    + WAKE_PART+"(?:[\\s,;:/-]+"+WAKE_PART+"){0,2}(?=$|[\\s,;:])");
   static Command parse(String s){
     String n=digits(s).toLowerCase(Locale.ROOT).replaceAll("[।!?]+"," ").replaceAll("\\s+"," ").trim();
+    Matcher fragment=PARTIAL_WAKE.matcher(n);
+    if(fragment.find()){
+      String rest=n.substring(fragment.end()).replaceFirst("^[\\s,;:]+","").trim();
+      if(rest.isEmpty())return of(Kind.WAKE);
+      n=rest;
+    }
     if(n.matches("(?:(?:hey|হেই|হে)\\s+)?(?:oxee|oxy|অক্ষি|অক্ষী|অক্সি|অক্সী)"))return of(Kind.WAKE);
     n=n.replaceFirst("^(?:(?:hey|হেই|হে)\\s+)?(?:oxee|oxy|অক্ষি|অক্ষী|অক্সি|অক্সী)\\s*[,;:]?\\s+","");
     Matcher ai=Pattern.compile("^(?:এআইকে জিজ্ঞেস করো|জেমিনিকে জিজ্ঞেস করো|gemini ask)\\s*[:,-]?\\s+(.+)$").matcher(n);

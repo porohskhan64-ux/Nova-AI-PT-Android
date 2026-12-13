@@ -33,6 +33,17 @@ final class CommandCheck {
     expect("হেই",Commands.Kind.UNKNOWN,"");
     expect("oxygen",Commands.Kind.UNKNOWN,"");
     expect("অক্ষি দিয়ে কী হয়",Commands.Kind.UNKNOWN,"");
-    System.out.println("28 command checks passed");
+    expect("Hey O",Commands.Kind.WAKE,"");
+    expect("Hey X",Commands.Kind.WAKE,"");
+    expect("Hey EE",Commands.Kind.WAKE,"");
+    expect("হেই ও",Commands.Kind.WAKE,"");
+    expect("হেই ই ই",Commands.Kind.WAKE,"");
+    expect("হেই এক্স ই ই",Commands.Kind.WAKE,"");
+    expect("Hey O X EE",Commands.Kind.WAKE,"");
+    expect("Hey O X EE YouTube open করো",Commands.Kind.OPEN,"youtube");
+    expect("Hey oxygen",Commands.Kind.UNKNOWN,"");
+    expect("X",Commands.Kind.UNKNOWN,"");
+    expect("হেই ই-ই",Commands.Kind.WAKE,"");
+    System.out.println("39 command checks passed");
   }
 }
