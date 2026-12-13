@@ -1,0 +1,92 @@
+name: OXE offline greeting and letters feasibility
+on:
+  workflow_dispatch:
+  push:
+    branches: [wake-lab]
+    paths: [".github/workflows/oxe-offline-grammar.yml"]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Download pinned offline recognizer and synthesize non-user fixtures
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install 'vosk==0.3.45'
+          sudo apt-get update
+          sudo apt-get install -y espeak-ng
+          curl -fLsS --retry 2 --proto '=https' https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip -o model.zip
+          sha256sum model.zip > MODEL_SHA256.txt
+          python -m zipfile -e model.zip .
+      - name: Test mandatory greeting on unrestricted and constrained offline decoding
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import audioop, itertools, json, subprocess, wave
+          from pathlib import Path
+          from vosk import Model, KaldiRecognizer, SetLogLevel
+          SetLogLevel(-1)
+          model=Model('vosk-model-small-en-us-0.15')
+          parts=('oh','ex','e')
+          lookup={'o':'O','oh':'O','x':'X','ex':'X','e':'E'}
+          grammar=['hey '+' '.join(c) for n in (1,2,3) for c in itertools.permutations(parts,n)]
+          grammar += ['hey o x e','hey o','hey x','hey oxe','hey oxy','hey akshi','[unk]']
+          def accepted(s):
+              words=s.lower().split()
+              if not words or words[0]!='hey':return False
+              if words[1:] in (['oxe'],['oxy'],['akshi']):return True
+              tail=words[1:]
+              return bool(1<=len(tail)<=3 and all(t in lookup for t in tail)
+               and len(set(lookup[t] for t in tail))==len(tail))
+          cases=[
+              ('en-us','Hey O',True),('en-gb','Hey X',True),('en-us','Hey E',True),
+              ('en-us','Hey O X',True),('en-gb','Hey X E',True),('en-us','Hey O X E',True),
+              ('bn','হেই ও',True),('bn','হেই এক্স',True),('bn','হেই ই',True),
+              ('bn','হেই অক্ষি',True),('en-gb+f2','Hey O X E',True),
+              ('en-us','Hey',False),('en-us','O X E',False),('bn','অক্ষি',False),
+              ('en-us','Hey oxygen please',False),('en-gb','Hey no',False),
+              ('en-us','Hey X X',False),('en-gb','Hey E E',False),
+              ('en-us','Okay open it',False),('en-us+f3','Hey Alex',False),
+              ('bn','এই আপনি শুনুন',False),
+          ]
+          report=[]
+          for voice,phrase,want in cases:
+              subprocess.run(['espeak-ng','-v',voice,'-w','synthetic.wav',phrase],check=True)
+              with wave.open('synthetic.wav','rb') as w:
+                  assert w.getsampwidth()==2 and w.getnchannels()==1
+                  audio=audioop.ratecv(w.readframes(w.getnframes()),2,1,w.getframerate(),16000,None)[0]
+              audio=b'\x00'*8000+audio+b'\x00'*32000
+              result={'voice':voice,'phrase':phrase,'expected':want}
+              for label,choices in [('unrestricted',None),('grammar',grammar)]:
+                  rec=KaldiRecognizer(model,16000) if choices is None else KaldiRecognizer(model,16000,json.dumps(choices))
+                  pieces=[]
+                  for i in range(0,len(audio),1600):
+                      if rec.AcceptWaveform(audio[i:i+1600]):
+                          pieces.append(json.loads(rec.Result()).get('text',''))
+                  pieces.append(json.loads(rec.FinalResult()).get('text',''))
+                  heard=' '.join(p for p in pieces if p)
+                  result[label]={'text':heard,'wake':accepted(heard)}
+              report.append(result)
+          totals={mode:{'misses':sum(row['expected'] and not row[mode]['wake'] for row in report),
+                        'false_wakes':sum(not row['expected'] and row[mode]['wake'] for row in report)}
+                  for mode in ('unrestricted','grammar')}
+          rendered=json.dumps({'results':report,'totals':totals},ensure_ascii=False,indent=2)
+          Path('OXE_WAKE_GRAMMAR_REPORT.json').write_text(rendered,encoding='utf-8')
+          print(rendered,flush=True)
+          assert any(not score['misses'] and not score['false_wakes'] for score in totals.values()), 'Wake recognition gate failed; do not integrate Android background mode'
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: OXE-offline-grammar-report
+          path: |
+            OXE_WAKE_GRAMMAR_REPORT.json
+            MODEL_SHA256.txt
+          if-no-files-found: warn
