@@ -34,6 +34,12 @@ final class AppNameMatcher {
   out.sort(Comparator.<Match>comparingDouble(m->-m.score).thenComparing(m->m.value.label).thenComparing(m->m.value.id));
   return out;
  }
+ static int confirmation(String utterance){
+  String clean=normalize(utterance);
+  if(clean.matches("হ্যাঁ|হ্যা|হাঁ|জি|জিহ্যাঁ|ঠিক|ঠিকআছে|yes|হ্যাঁখোলো"))return 1;
+  if(clean.matches("না|জিনা|নাহ|no|খুলোনা|খুলবেনা"))return -1;
+  return 0;
+ }
  static boolean canAutoOpen(List<Match> matches){
   if(matches.isEmpty())return false;
   float best=matches.get(0).score;

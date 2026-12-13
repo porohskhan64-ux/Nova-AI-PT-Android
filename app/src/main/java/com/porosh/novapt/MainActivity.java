@@ -30,6 +30,11 @@ public final class MainActivity extends Activity implements RecognitionListener 
   private WebView web;
   private KeyVault vault;
   private boolean offerCloudFallback=false;
+  private android.app.AlertDialog appAsk;
+  private AppNameMatcher.Candidate pendingApp;
+  private String pendingSearch;
+  private boolean waitForAppVoice;
+  private final Runnable startAppReply=()->{if(waitForAppVoice&&appAsk!=null&&appAsk.isShowing())begin(false);};
   private final java.util.concurrent.ExecutorService executor=java.util.concurrent.Executors.newSingleThreadExecutor();
   private boolean cloudBusy=false;
   private SpeechRecognizer recognizer;
@@ -55,12 +60,19 @@ public final class MainActivity extends Activity implements RecognitionListener 
     web.addJavascriptInterface(new Bridge(),"NovaNative");
     web.loadUrl(PAGE);
     speech=new TextToSpeech(this,status->{
-      if(status==TextToSpeech.SUCCESS && speech!=null)ttsReady=speech.setLanguage(Locale.forLanguageTag("bn-BD"))>=0;
+      if(status==TextToSpeech.SUCCESS && speech!=null){
+        ttsReady=speech.setLanguage(Locale.forLanguageTag("bn-BD"))>=0;
+        speech.setOnUtteranceProgressListener(new android.speech.tts.UtteranceProgressListener(){
+          @Override public void onStart(String id){}
+          @Override public void onDone(String id){if("nova-app-question".equals(id))runOnUiThread(startAppReply);}
+          @Override public void onError(String id){if("nova-app-question".equals(id))runOnUiThread(()->handler.postDelayed(startAppReply,350));}
+        });
+      }
     });
   }
   public final class Bridge {
     @JavascriptInterface public void listen(){runOnUiThread(()->begin(true));}
-    @JavascriptInterface public void stop(){runOnUiThread(()->{cancel();ui(false,"বন্ধ আছে");});}
+    @JavascriptInterface public void stop(){runOnUiThread(()->{clearAppPrompt();cancel();ui(false,"বন্ধ আছে");});}
     @JavascriptInterface public void command(String value){if(value!=null&&value.length()<=220)runOnUiThread(()->execute(value,false));}
     @JavascriptInterface public void apiSettings(){runOnUiThread(()->showKeySettings());}
     @JavascriptInterface public void ask(String query){if(query!=null&&query.length()<=600)runOnUiThread(()->askCloud(query));}
@@ -177,7 +189,14 @@ public final class MainActivity extends Activity implements RecognitionListener 
     if(!listening)return;listening=false;
     ArrayList<String> result=b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
     if(result==null||result.isEmpty()){reply("কথাটা ধরা যায়নি।");return;}
-    String value=result.get(0);js("nativeHeard("+JSONObject.quote(value)+")");execute(value,true);
+    String value=result.get(0);js("nativeHeard("+JSONObject.quote(value)+")");
+    if(pendingApp!=null&&waitForAppVoice){
+      int decision=AppNameMatcher.confirmation(value);
+      if(decision>0){resolveAppPrompt(true);return;}
+      if(decision<0){resolveAppPrompt(false);return;}
+      ui(false,"হ্যাঁ বা না বোতামটি বেছে নিন।");return;
+    }
+    execute(value,true);
   }
   private void execute(String input,boolean spoken){
     Commands.Command c=Commands.parse(input);
@@ -200,7 +219,7 @@ public final class MainActivity extends Activity implements RecognitionListener 
         case TORCH_ON:case TORCH_OFF:
           awaitingCommand=false;setTorch(c.kind==Commands.Kind.TORCH_ON);return;
         case OPEN:case SEARCH:
-          awaitingCommand=false;openApp(c.arg,c.kind==Commands.Kind.SEARCH?c.extra:null);return;
+          awaitingCommand=false;openApp(c.arg,c.kind==Commands.Kind.SEARCH?c.extra:null,spoken);return;
         case UP:case DOWN:case LEFT:case RIGHT:
           awaitingCommand=false;
           if(SwipeService.current==null){reply("স্ক্রলের জন্য Permissions থেকে Nova Gestures চালু করুন।");return;}
@@ -261,7 +280,7 @@ public final class MainActivity extends Activity implements RecognitionListener 
     }catch(Exception e){reply("টর্চ চালানো যায়নি; ক্যামেরা অন্য কাজে ব্যস্ত থাকতে পারে।");}
   }
   private static String clean(String s){return s.toLowerCase(Locale.ROOT).replaceAll("[\\p{Punct}\\s]+","").replace("য়","য়");}
-  private void openApp(String arg,String query){
+  private void openApp(String arg,String query,boolean spoken){
     String q=clean(arg), target=null;
     if(q.matches("whatsapp|হোয়াটসঅ্যাপ|হোয়াটসঅ্যাপ|হোয়াটসআপ|ওয়াটসঅ্যাপ"))target="com.whatsapp";
     else if(q.matches("facebook|ফেসবুক"))target="com.facebook.katana";
@@ -270,10 +289,10 @@ public final class MainActivity extends Activity implements RecognitionListener 
     else if(q.matches("chrome|ক্রোম"))target="com.android.chrome";
     else if(q.matches("camera|ক্যামেরা"))target=""; // Standard camera intent when opening.
     if("".equals(target)&&query==null){startActivity(new Intent("android.media.action.IMAGE_CAPTURE"));reply("ক্যামেরা খোলা হয়েছে।");return;}
-    if(target==null){matchInstalled(arg,query);return;}
+    if(target==null){matchInstalled(arg,query,spoken);return;}
     launchPackage(target,arg,query);
   }
-  private void matchInstalled(String spokenName,String query){
+  private void matchInstalled(String spokenName,String query,boolean spoken){
     Intent launcher=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
     PackageManager pm=getPackageManager();
     java.util.LinkedHashMap<String,AppNameMatcher.Candidate> apps=new java.util.LinkedHashMap<>();
@@ -284,12 +303,23 @@ public final class MainActivity extends Activity implements RecognitionListener 
       if(name!=null)apps.putIfAbsent(pkg,new AppNameMatcher.Candidate(pkg,name.toString()));
     }
     java.util.List<AppNameMatcher.Match> hits=AppNameMatcher.rank(spokenName,apps.values());
+    boolean crossScript=false;
+    if(hits.isEmpty()&&Build.VERSION.SDK_INT>=29&&spokenName.matches("(?s).*[\\u0980-\\u09FF].*")){
+      try{
+        android.icu.text.Transliterator t=android.icu.text.Transliterator.getInstance("Bengali-Latin; NFD; [:Nonspacing Mark:] Remove; NFC");
+        hits=AppNameMatcher.rank(t.transliterate(spokenName),apps.values());crossScript=true;
+      }catch(IllegalArgumentException ignored){}
+    }
     if(hits.isEmpty()){reply("এই নামে ইনস্টল করা কোনো অ্যাপ মেলেনি। অ্যাপের আইকনের নিচের নামটা বলুন।");return;}
-    if(AppNameMatcher.canAutoOpen(hits)){
+    if(!crossScript&&AppNameMatcher.canAutoOpen(hits)&&hits.get(0).score==1.0f){
       AppNameMatcher.Candidate hit=hits.get(0).value;
       launchPackage(hit.id,hit.label,query);return;
     }
-    int count=Math.min(hits.size(),4);
+    if(hits.size()==1||AppNameMatcher.canAutoOpen(hits)){
+      confirmApp(hits.get(0).value,query,spoken);return;
+    }
+    final java.util.List<AppNameMatcher.Match> options=hits;
+    int count=Math.min(options.size(),4);
     String[] choices=new String[count];
     for(int i=0;i<count;i++){
       AppNameMatcher.Candidate app=hits.get(i).value;
@@ -298,8 +328,35 @@ public final class MainActivity extends Activity implements RecognitionListener 
       choices[i]=duplicate?app.label+" ("+app.id+")":app.label;
     }
     new android.app.AlertDialog.Builder(this).setTitle("কোন অ্যাপটি বোঝাতে চেয়েছেন?")
-      .setItems(choices,(dialog,pos)->{AppNameMatcher.Candidate app=hits.get(pos).value;launchPackage(app.id,app.label,query);})
+      .setItems(choices,(dialog,pos)->{confirmApp(options.get(pos).value,query,spoken);})
       .setNegativeButton("কোনোটিই নয়",null).show();
+  }
+  private void confirmApp(AppNameMatcher.Candidate app,String query,boolean spoken){
+    clearAppPrompt();
+    pendingApp=app;pendingSearch=query;waitForAppVoice=spoken;
+    String question="তুমি কি "+app.label+"-এর কথা বলেছ?";
+    appAsk=new android.app.AlertDialog.Builder(this).setTitle(question)
+      .setMessage(spoken?"হ্যাঁ বা না বলো, অথবা নিচের বোতাম চাপো।":"ঠিক হলে হ্যাঁ চাপো।")
+      .setPositiveButton("হ্যাঁ",(d,n)->resolveAppPrompt(true))
+      .setNegativeButton("না",(d,n)->resolveAppPrompt(false))
+      .setOnCancelListener(d->resolveAppPrompt(false)).create();
+    appAsk.show();
+    ui(false,question);
+    if(spoken){
+      if(!ttsReady||speech==null||speech.speak(question,TextToSpeech.QUEUE_FLUSH,null,"nova-app-question")!=TextToSpeech.SUCCESS)
+        handler.postDelayed(startAppReply,450);
+    }
+  }
+  private void resolveAppPrompt(boolean yes){
+    AppNameMatcher.Candidate choice=pendingApp;
+    String query=pendingSearch;
+    clearAppPrompt();cancel();
+    if(yes&&choice!=null)launchPackage(choice.id,choice.label,query);
+    else ui(false,"অ্যাপ খোলা হয়নি।");
+  }
+  private void clearAppPrompt(){
+    handler.removeCallbacks(startAppReply);waitForAppVoice=false;pendingApp=null;pendingSearch=null;
+    if(appAsk!=null){appAsk.dismiss();appAsk=null;}
   }
   private void launchPackage(String target,String label,String query){
     PackageManager pm=getPackageManager();
@@ -314,6 +371,6 @@ public final class MainActivity extends Activity implements RecognitionListener 
     if(launch==null){reply("অ্যাপটি ইনস্টল নেই অথবা খোলা যাচ্ছে না।");return;}
     startActivity(launch);reply(label+" খোলা হয়েছে।");
   }
-  @Override protected void onStop(){super.onStop();cancel();}
+  @Override protected void onStop(){super.onStop();clearAppPrompt();cancel();}
   @Override protected void onDestroy(){handler.removeCallbacksAndMessages(null);executor.shutdownNow();cancel();if(speech!=null){speech.shutdown();speech=null;}if(web!=null){web.removeJavascriptInterface("NovaNative");web.destroy();web=null;}super.onDestroy();}
 }

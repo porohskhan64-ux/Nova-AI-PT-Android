@@ -15,6 +15,9 @@ final class AppNameCheck {
   test(dup.size()==2&&!AppNameMatcher.canAutoOpen(dup));
   var near=AppNameMatcher.rank("Notes",Arrays.asList(label("n1","Nopes"),label("n2","Nones")));
   test(near.size()==2&&!AppNameMatcher.canAutoOpen(near));
-  System.out.println("6 app name matcher checks passed");
+  test(AppNameMatcher.confirmation("হ্যাঁ!")==1);
+  test(AppNameMatcher.confirmation("না।")==-1);
+  test(AppNameMatcher.confirmation("জানি না")==0);
+  System.out.println("9 app name and voice confirmation checks passed");
  }
 }
