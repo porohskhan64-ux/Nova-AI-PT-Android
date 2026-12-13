@@ -43,7 +43,7 @@ final class Commands {
     return of(Kind.UNKNOWN);
   }
   private static String cleanApp(String name){
-    String value=name.trim().replaceFirst(" *(?:অ্যাপটা|অ্যাপটি|অ্যাপ)$","");
+    String value=name.trim().replaceFirst(" +(?:অ্যাপটা|অ্যাপটি|অ্যাপ)$","");
     return value.replaceFirst("(?:টা|টি)$","");
   }
 }
