@@ -20,6 +20,13 @@ final class CommandCheck {
     expect("এই অ্যাপটা বন্ধ করো",Commands.Kind.HOME,"");
     expect("হোম স্ক্রিনে যাও",Commands.Kind.HOME,"");
     expect("এআইকে জিজ্ঞেস করো বাংলাদেশের রাজধানী কী",Commands.Kind.ASK,"বাংলাদেশের রাজধানী কী");
-    System.out.println("15 command checks passed");
+    expect("দয়া করে ইউটিউবটা খুলে দাও",Commands.Kind.OPEN,"ইউটিউব");
+    expect("হেই নোভা একটু জিমেইল অ্যাপটা খুলে দিন",Commands.Kind.OPEN,"জিমেইল");
+    expect("ফ্ল্যাশ লাইট অন করো",Commands.Kind.TORCH_ON,"");
+    expect("টর্চটা নিভাও",Commands.Kind.TORCH_OFF,"");
+    expect("টর্চ অন কোরো না",Commands.Kind.NO_ACTION,"");
+    expect("ইউটিউব খুলে দিও না",Commands.Kind.NO_ACTION,"");
+    expect("আগের ভিডিও স্ক্রল করো",Commands.Kind.UP,"");
+    System.out.println("22 command checks passed");
   }
 }

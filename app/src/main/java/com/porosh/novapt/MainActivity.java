@@ -163,7 +163,7 @@ public final class MainActivity extends Activity implements RecognitionListener 
       recognizer.setRecognitionListener(this);
       Intent i=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
         .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-        .putExtra(RecognizerIntent.EXTRA_LANGUAGE,"bn-BD")
+        .putExtra(RecognizerIntent.EXTRA_LANGUAGE,"bn".equals(Locale.getDefault().getLanguage())?Locale.getDefault().toLanguageTag():"bn-BD")
         .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true)
         .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,1);
       if(offline)i.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,true);
@@ -212,6 +212,8 @@ public final class MainActivity extends Activity implements RecognitionListener 
           reply("হোম স্ক্রিনে গিয়েছি। কোনো অ্যাপ Force stop করা হয়নি।");return;
         case ASK:
           awaitingCommand=false;askCloud(c.arg);return;
+        case NO_ACTION:
+          awaitingCommand=false;reply("কোনো কাজ করা হয়নি।");return;
         case DIAL:
           awaitingCommand=false;
           startActivity(new Intent(Intent.ACTION_DIAL,Uri.fromParts("tel",c.arg,null)));
@@ -290,6 +292,9 @@ public final class MainActivity extends Activity implements RecognitionListener 
     else if(q.matches("youtube|ইউটিউব"))target="com.google.android.youtube";
     else if(q.matches("chrome|ক্রোম"))target="com.android.chrome";
     else if(q.matches("camera|ক্যামেরা"))target=""; // Standard camera intent when opening.
+    else if(q.matches("gmail|জিমেইল|জিমেল"))target="com.google.android.gm";
+    else if(q.matches("maps|googlemaps|ম্যাপস|গুগলম্যাপস"))target="com.google.android.apps.maps";
+    if(q.matches("settings|সেটিংস|সেটিং")&&query==null){startActivity(new Intent(Settings.ACTION_SETTINGS));reply("ফোনের Settings খোলা হয়েছে।");return;}
     if("".equals(target)&&query==null){startActivity(new Intent("android.media.action.IMAGE_CAPTURE"));reply("ক্যামেরা খোলা হয়েছে।");return;}
     if(target==null){matchInstalled(arg,query,spoken);return;}
     launchPackage(target,arg,query);
