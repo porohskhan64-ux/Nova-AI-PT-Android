@@ -58,7 +58,7 @@ public final class MainActivity extends Activity implements RecognitionListener 
       @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest req){return !PAGE.equals(req.getUrl().toString());}
       @Override public void onPageFinished(WebView v,String url){if(PAGE.equals(url))js("nativeMode("+offline+","+speaking+")");}
     });
-    web.addJavascriptInterface(new Bridge(),"OxeeNative");
+    web.addJavascriptInterface(new Bridge(),"OxeNative");
     web.loadUrl(PAGE);
     speech=new TextToSpeech(this,status->{
       if(status==TextToSpeech.SUCCESS && speech!=null){
@@ -225,7 +225,7 @@ public final class MainActivity extends Activity implements RecognitionListener 
           awaitingCommand=false;openApp(c.arg,c.kind==Commands.Kind.SEARCH?c.extra:null,spoken);return;
         case UP:case DOWN:case LEFT:case RIGHT:
           awaitingCommand=false;
-          if(SwipeService.current==null){reply("স্ক্রলের জন্য Permissions থেকে OXEE Gestures চালু করুন।");return;}
+          if(SwipeService.current==null){reply("স্ক্রলের জন্য Permissions থেকে OXE Gestures চালু করুন।");return;}
           if(!moveTaskToBack(true)){reply("আগের অ্যাপ সামনে আনা যায়নি।");return;}
           handler.postDelayed(()->{SwipeService service=SwipeService.current;if(service!=null)service.swipe(c.kind);},500);return;
         default:awaitingCommand=false;unknownCommand(input);
@@ -423,5 +423,5 @@ public final class MainActivity extends Activity implements RecognitionListener 
     if(pendingAppLaunch!=null){handler.removeCallbacks(pendingAppLaunch);pendingAppLaunch=null;}
   }
   @Override protected void onStop(){super.onStop();clearPendingLaunch();clearAppPrompt();cancel();}
-  @Override protected void onDestroy(){handler.removeCallbacksAndMessages(null);executor.shutdownNow();cancel();if(speech!=null){speech.shutdown();speech=null;}if(web!=null){web.removeJavascriptInterface("OxeeNative");web.destroy();web=null;}super.onDestroy();}
+  @Override protected void onDestroy(){handler.removeCallbacksAndMessages(null);executor.shutdownNow();cancel();if(speech!=null){speech.shutdown();speech=null;}if(web!=null){web.removeJavascriptInterface("OxeNative");web.destroy();web=null;}super.onDestroy();}
 }

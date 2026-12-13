@@ -52,7 +52,7 @@ public final class SwipeService extends AccessibilityService {
     }
     final int minX=inset,maxX=Math.max(minX,dw-size-inset);
     final int minY=Math.round(56*density),maxY=Math.max(minY,dh-size-Math.round(60*density));
-    android.content.SharedPreferences pos=getSharedPreferences("oxee_bubble",MODE_PRIVATE);
+    android.content.SharedPreferences pos=getSharedPreferences("oxe_bubble",MODE_PRIVATE);
     params.x=minX+Math.round((maxX-minX)*pos.getFloat("x",1f));
     params.y=minY+Math.round((maxY-minY)*pos.getFloat("y",.10f));
     badge.setAlpha(0f);badge.setScaleX(.82f);badge.setScaleY(.82f);

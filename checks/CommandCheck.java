@@ -28,22 +28,26 @@ final class CommandCheck {
     expect("ইউটিউব খুলে দিও না",Commands.Kind.NO_ACTION,"");
     expect("আগের ভিডিও স্ক্রল করো",Commands.Kind.UP,"");
     expect("অক্ষি",Commands.Kind.WAKE,"");
-    expect("OXEE",Commands.Kind.WAKE,"");
+    expect("OXE",Commands.Kind.WAKE,"");
     expect("হেই অক্সি",Commands.Kind.WAKE,"");
     expect("হেই",Commands.Kind.UNKNOWN,"");
     expect("oxygen",Commands.Kind.UNKNOWN,"");
     expect("অক্ষি দিয়ে কী হয়",Commands.Kind.UNKNOWN,"");
     expect("Hey O",Commands.Kind.WAKE,"");
     expect("Hey X",Commands.Kind.WAKE,"");
-    expect("Hey EE",Commands.Kind.WAKE,"");
+    expect("Hey E",Commands.Kind.WAKE,"");
     expect("হেই ও",Commands.Kind.WAKE,"");
-    expect("হেই ই ই",Commands.Kind.WAKE,"");
-    expect("হেই এক্স ই ই",Commands.Kind.WAKE,"");
-    expect("Hey O X EE",Commands.Kind.WAKE,"");
-    expect("Hey O X EE YouTube open করো",Commands.Kind.OPEN,"youtube");
+    expect("হেই ই",Commands.Kind.WAKE,"");
+    expect("হেই এক্স ই",Commands.Kind.WAKE,"");
+    expect("Hey O X E",Commands.Kind.WAKE,"");
+    expect("Hey O X E YouTube open করো",Commands.Kind.OPEN,"youtube");
     expect("Hey oxygen",Commands.Kind.UNKNOWN,"");
     expect("X",Commands.Kind.UNKNOWN,"");
-    expect("হেই ই-ই",Commands.Kind.WAKE,"");
-    System.out.println("39 command checks passed");
+    expect("হেই ই-ই",Commands.Kind.NO_ACTION,"");
+    expect("OXEE",Commands.Kind.UNKNOWN,"");
+    expect("Hey EE",Commands.Kind.UNKNOWN,"");
+    expect("Hey E E",Commands.Kind.NO_ACTION,"");
+    expect("হেই ও এক্স ই",Commands.Kind.WAKE,"");
+    System.out.println("43 command checks passed");
   }
 }
