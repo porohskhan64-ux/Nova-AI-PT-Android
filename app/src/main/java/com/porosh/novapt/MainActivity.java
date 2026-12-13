@@ -29,7 +29,7 @@ public final class MainActivity extends Activity implements RecognitionListener 
   private final Handler handler=new Handler(Looper.getMainLooper());
   private WebView web;
   private KeyVault vault;
-  private boolean offerCloudFallback=false;
+  private boolean offerCloudFallback=false, handlingCloudProposal=false;
   private android.app.AlertDialog appAsk;
   private AppNameMatcher.Candidate pendingApp;
   private String pendingSearch;
@@ -230,7 +230,7 @@ public final class MainActivity extends Activity implements RecognitionListener 
     }catch(RuntimeException e){reply("এই কাজটি ফোনে চালানো যায়নি।");}
   }
   private void unknownCommand(String text){
-    if(!offerCloudFallback||!vault.has()){reply("এই নির্দেশটি লোকালভাবে মেলেনি। Tools-এ উদাহরণ দেখুন।");return;}
+    if(handlingCloudProposal||!offerCloudFallback||!vault.has()){reply("এই নির্দেশটি লোকালভাবে মেলেনি। Tools-এ উদাহরণ দেখুন।");return;}
     String lowered=text.toLowerCase(java.util.Locale.ROOT);
     if(text.length()>220 || lowered.matches("(?s).*[0-9০-৯]{3,}.*")
        || lowered.matches("(?s).*(?:https?://|@|পাসওয়ার্ড|পাসওয়ার্ড|ওটিপি|ও টি পি|password|otp|passcode|api key|এপিআই|পিন|নম্বর|নাম্বার).*")){
@@ -263,7 +263,10 @@ public final class MainActivity extends Activity implements RecognitionListener 
         ui(false,"নির্দেশের অর্থ পাওয়া গেছে");
         new android.app.AlertDialog.Builder(this).setTitle("এই কাজটাই করব?")
           .setMessage(proposed).setNegativeButton("না",null)
-          .setPositiveButton("করো",(dialog,which)->execute(proposed,false)).show();
+          .setPositiveButton("করো",(dialog,which)->{
+            handlingCloudProposal=true;
+            try{execute(proposed,false);}finally{handlingCloudProposal=false;}
+          }).show();
       });
     });
   }
@@ -309,7 +312,11 @@ public final class MainActivity extends Activity implements RecognitionListener 
         hits=AppNameMatcher.rank(t.transliterate(spokenName),apps.values());crossScript=true;
       }catch(IllegalArgumentException ignored){}
     }
-    if(hits.isEmpty()){reply("এই নামে ইনস্টল করা কোনো অ্যাপ মেলেনি। অ্যাপের আইকনের নিচের নামটা বলুন।");return;}
+    if(hits.isEmpty()){
+      if(query==null&&!handlingCloudProposal&&offerCloudFallback&&vault.has())unknownCommand(spokenName+" খুলে দাও");
+      else reply("এই নামে ইনস্টল করা কোনো অ্যাপ মেলেনি। অ্যাপের আইকনের নিচের নামটা বলুন।");
+      return;
+    }
     if(!crossScript&&AppNameMatcher.canAutoOpen(hits)&&hits.get(0).score==1.0f){
       AppNameMatcher.Candidate hit=hits.get(0).value;
       launchPackage(hit.id,hit.label,query);return;
