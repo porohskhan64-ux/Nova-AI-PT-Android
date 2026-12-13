@@ -29,6 +29,7 @@ public final class MainActivity extends Activity implements RecognitionListener 
   private final Handler handler=new Handler(Looper.getMainLooper());
   private WebView web;
   private KeyVault vault;
+  private boolean offerCloudFallback=false;
   private final java.util.concurrent.ExecutorService executor=java.util.concurrent.Executors.newSingleThreadExecutor();
   private boolean cloudBusy=false;
   private SpeechRecognizer recognizer;
@@ -37,8 +38,9 @@ public final class MainActivity extends Activity implements RecognitionListener 
   @Override public void onCreate(Bundle b){
     super.onCreate(b);
     getWindow().setStatusBarColor(0xff080c20);getWindow().setNavigationBarColor(0xff080c20);
-    offline=getPreferences(0).getBoolean("offline",false);
+    offline=getPreferences(0).getBoolean("offline",true);
     vault=new KeyVault(this);
+    offerCloudFallback=getPreferences(0).getBoolean("cloud_command_fallback",false);
     speaking=getPreferences(0).getBoolean("speaking",false);
     web=new WebView(this);web.setBackgroundColor(0xff080c20);setContentView(web);
     if(Build.VERSION.SDK_INT>=35){web.setOnApplyWindowInsetsListener((v,insets)->{android.graphics.Insets edges=insets.getInsets(android.view.WindowInsets.Type.systemBars());v.setPadding(edges.left,edges.top,edges.right,edges.bottom);return insets;});}
@@ -86,6 +88,14 @@ public final class MainActivity extends Activity implements RecognitionListener 
     android.widget.TextView info=new android.widget.TextView(this);
     info.setText("শুধু Google AI Studio-এর Free Tier প্রকল্পের কী ব্যবহার করুন। AI প্রশ্নের টেক্সট Google-এ যাবে; অ্যাপ খোলা বা টর্চের নির্দেশ যাবে না। কী ফোনেই এনক্রিপ্ট হয়ে থাকবে।");
     fields.addView(info);fields.addView(input);
+    android.widget.CheckBox fallback=new android.widget.CheckBox(this);
+    fallback.setText("লোকাল কমান্ড না বুঝলে অনলাইন ব্যাখ্যার প্রস্তাব দিন");
+    fallback.setChecked(offerCloudFallback);
+    fallback.setOnCheckedChangeListener((button,checked)->{
+      offerCloudFallback=checked;
+      getPreferences(0).edit().putBoolean("cloud_command_fallback",checked).apply();
+    });
+    fields.addView(fallback);
     android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this)
       .setTitle("Gemini 3.1 Flash-Lite")
       .setView(fields).setNegativeButton("বন্ধ",null)
@@ -196,9 +206,48 @@ public final class MainActivity extends Activity implements RecognitionListener 
           if(SwipeService.current==null){reply("স্ক্রলের জন্য Permissions থেকে Nova Gestures চালু করুন।");return;}
           if(!moveTaskToBack(true)){reply("আগের অ্যাপ সামনে আনা যায়নি।");return;}
           handler.postDelayed(()->{SwipeService service=SwipeService.current;if(service!=null)service.swipe(c.kind);},500);return;
-        default:awaitingCommand=false;reply("এই নির্দেশটা সমর্থিত নয়। Tools-এ কমান্ডের উদাহরণ দেখুন।");
+        default:awaitingCommand=false;unknownCommand(input);
       }
     }catch(RuntimeException e){reply("এই কাজটি ফোনে চালানো যায়নি।");}
+  }
+  private void unknownCommand(String text){
+    if(!offerCloudFallback||!vault.has()){reply("এই নির্দেশটি লোকালভাবে মেলেনি। Tools-এ উদাহরণ দেখুন।");return;}
+    if(text.length()>220||text.matches("(?s).*[0-9০-৯]{3,}.*")){
+      reply("এই নির্দেশ অনলাইনে পাঠানো হয়নি। ব্যক্তিগত নম্বর বা কোড পাঠাবেন না।");return;
+    }
+    new android.app.AlertDialog.Builder(this)
+      .setTitle("অনলাইনে কমান্ডটা বোঝার চেষ্টা করব?")
+      .setMessage("শুধু এই নির্দেশের লেখা Google-এ যাবে। অ্যাপের তালিকা, স্ক্রিন আর অডিও পাঠানো হবে না।")
+      .setNegativeButton("না",null).setPositiveButton("হ্যাঁ, শুধু এইবার",(dialog,which)->interpretOnline(text)).show();
+  }
+  private void interpretOnline(String text){
+    if(cloudBusy){reply("আগের অনুরোধটি চলছে।");return;}
+    cloudBusy=true;ui(true,"কমান্ডের অর্থ যাচাই হচ্ছে…");
+    executor.execute(()->{
+      String output="";
+      try{String key=vault.read();if(key!=null)output=GeminiClient.commandHint(key,text).trim();}
+      catch(Exception ignored){}
+      final String answer=output;
+      runOnUiThread(()->{
+        cloudBusy=false;
+        if(isDestroyed()||isFinishing())return;
+        java.util.regex.Matcher m=java.util.regex.Pattern.compile("^OPEN ([\\p{L}\\p{M}\\p{N} ._'-]{2,60})$").matcher(answer);
+        final String proposed;
+        switch(answer){
+          case "HOME":proposed="হোম স্ক্রিনে যাও";break;
+          case "TORCH_ON":proposed="টর্চ অন করো";break;
+          case "TORCH_OFF":proposed="টর্চ বন্ধ করো";break;
+          case "SCROLL_UP":proposed="স্ক্রল আপ করো";break;
+          case "SCROLL_DOWN":proposed="স্ক্রল ডাউন করো";break;
+          default:proposed=m.matches()?m.group(1).trim()+" খুলে দাও":null;
+        }
+        if(proposed==null){reply("অনলাইন থেকেও নির্ভরযোগ্য কমান্ড পাওয়া যায়নি। কিছু করা হয়নি।");return;}
+        ui(false,"নির্দেশের অর্থ পাওয়া গেছে");
+        new android.app.AlertDialog.Builder(this).setTitle("এই কাজটাই করব?")
+          .setMessage(proposed).setNegativeButton("না",null)
+          .setPositiveButton("করো",(dialog,which)->execute(proposed,false)).show();
+      });
+    });
   }
   private void setTorch(boolean on){
     try{
@@ -213,7 +262,7 @@ public final class MainActivity extends Activity implements RecognitionListener 
   }
   private static String clean(String s){return s.toLowerCase(Locale.ROOT).replaceAll("[\\p{Punct}\\s]+","").replace("য়","য়");}
   private void openApp(String arg,String query){
-    String q=clean(arg), target=null;Intent launch=null;
+    String q=clean(arg), target=null;
     if(q.matches("whatsapp|হোয়াটসঅ্যাপ|হোয়াটসঅ্যাপ|হোয়াটসআপ|ওয়াটসঅ্যাপ"))target="com.whatsapp";
     else if(q.matches("facebook|ফেসবুক"))target="com.facebook.katana";
     else if(q.matches("messenger|মেসেঞ্জার"))target="com.facebook.orca";
@@ -221,16 +270,40 @@ public final class MainActivity extends Activity implements RecognitionListener 
     else if(q.matches("chrome|ক্রোম"))target="com.android.chrome";
     else if(q.matches("camera|ক্যামেরা"))target=""; // Standard camera intent when opening.
     if("".equals(target)&&query==null){startActivity(new Intent("android.media.action.IMAGE_CAPTURE"));reply("ক্যামেরা খোলা হয়েছে।");return;}
+    if(target==null){matchInstalled(arg,query);return;}
+    launchPackage(target,arg,query);
+  }
+  private void matchInstalled(String spokenName,String query){
+    Intent launcher=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
     PackageManager pm=getPackageManager();
-    if(target==null){
-      Intent launcher=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
-      for(ResolveInfo item:pm.queryIntentActivities(launcher,0)){
-        if(item.activityInfo!=null&&item.activityInfo.exported&&clean(item.loadLabel(pm).toString()).equals(q)&&!item.activityInfo.packageName.equals(getPackageName())){
-          if(target!=null&&!target.equals(item.activityInfo.packageName)){reply("একই নামে একাধিক অ্যাপ পাওয়া গেছে।");return;}
-          target=item.activityInfo.packageName;
-        }
-      }
+    java.util.LinkedHashMap<String,AppNameMatcher.Candidate> apps=new java.util.LinkedHashMap<>();
+    for(ResolveInfo ri:pm.queryIntentActivities(launcher,0)){
+      if(ri.activityInfo==null||!ri.activityInfo.exported||ri.activityInfo.packageName.equals(getPackageName()))continue;
+      String pkg=ri.activityInfo.packageName;
+      CharSequence name=ri.loadLabel(pm);
+      if(name!=null)apps.putIfAbsent(pkg,new AppNameMatcher.Candidate(pkg,name.toString()));
     }
+    java.util.List<AppNameMatcher.Match> hits=AppNameMatcher.rank(spokenName,apps.values());
+    if(hits.isEmpty()){reply("এই নামে ইনস্টল করা কোনো অ্যাপ মেলেনি। অ্যাপের আইকনের নিচের নামটা বলুন।");return;}
+    if(AppNameMatcher.canAutoOpen(hits)){
+      AppNameMatcher.Candidate hit=hits.get(0).value;
+      launchPackage(hit.id,hit.label,query);return;
+    }
+    int count=Math.min(hits.size(),4);
+    String[] choices=new String[count];
+    for(int i=0;i<count;i++){
+      AppNameMatcher.Candidate app=hits.get(i).value;
+      boolean duplicate=false;
+      for(int k=0;k<count;k++)if(k!=i&&hits.get(k).value.label.equals(app.label))duplicate=true;
+      choices[i]=duplicate?app.label+" ("+app.id+")":app.label;
+    }
+    new android.app.AlertDialog.Builder(this).setTitle("কোন অ্যাপটি বোঝাতে চেয়েছেন?")
+      .setItems(choices,(dialog,pos)->{AppNameMatcher.Candidate app=hits.get(pos).value;launchPackage(app.id,app.label,query);})
+      .setNegativeButton("কোনোটিই নয়",null).show();
+  }
+  private void launchPackage(String target,String label,String query){
+    PackageManager pm=getPackageManager();
+    Intent launch;
     if(target==null||target.isEmpty()){reply("ঠিক এই নামে কোনো সমর্থিত অ্যাপ পাওয়া যায়নি।");return;}
     if(query!=null){
       Intent find=new Intent(Intent.ACTION_SEARCH).setPackage(target).putExtra(android.app.SearchManager.QUERY,query);
@@ -239,7 +312,7 @@ public final class MainActivity extends Activity implements RecognitionListener 
     }
     launch=pm.getLaunchIntentForPackage(target);
     if(launch==null){reply("অ্যাপটি ইনস্টল নেই অথবা খোলা যাচ্ছে না।");return;}
-    startActivity(launch);reply("অ্যাপ খোলা হয়েছে।");
+    startActivity(launch);reply(label+" খোলা হয়েছে।");
   }
   @Override protected void onStop(){super.onStop();cancel();}
   @Override protected void onDestroy(){handler.removeCallbacksAndMessages(null);executor.shutdownNow();cancel();if(speech!=null){speech.shutdown();speech=null;}if(web!=null){web.removeJavascriptInterface("NovaNative");web.destroy();web=null;}super.onDestroy();}
