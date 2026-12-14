@@ -4,6 +4,10 @@ final class CommandCheck {
     Commands.Command c=Commands.parse(s);
     if(c.kind!=k||!c.arg.equals(arg))throw new AssertionError(s+": "+c.kind+" / "+c.arg);
   }
+  static void replay(String s, Commands.Kind k,String arg){
+    Commands.Command c=Commands.parseReplay(s);
+    if(c.kind!=k||!c.arg.equals(arg))throw new AssertionError(s+": "+c.kind+" / "+c.arg);
+  }
   public static void main(String[] args) {
     expect("হেই অক্ষি",Commands.Kind.WAKE,"");
     expect("হেই অক্ষি টর্চ অন করো",Commands.Kind.TORCH_ON,"");
@@ -49,6 +53,17 @@ final class CommandCheck {
     expect("Hey E E",Commands.Kind.NO_ACTION,"");
     expect("হেই ও এক্স ই",Commands.Kind.WAKE,"");
     expect("হেই OXE",Commands.Kind.WAKE,"");
-    System.out.println("44 command checks passed");
+    replay("হেই ও এক্স ই ইউটিউবটা খুলে দাও",Commands.Kind.OPEN,"ইউটিউব");
+    replay("Hey O X E open YouTube",Commands.Kind.OPEN,"youtube");
+    replay("Hey X open YouTube",Commands.Kind.OPEN,"youtube");
+    replay("হেই অক্ষি টর্চ অন করো",Commands.Kind.TORCH_ON,"");
+    replay("হেই অক্ষি টর্চ অন কোরো না",Commands.Kind.NO_ACTION,"");
+    replay("হেই অক্ষি",Commands.Kind.NO_ACTION,"");
+    replay("open YouTube",Commands.Kind.NO_ACTION,"");
+    replay("Hey oxygen open YouTube",Commands.Kind.NO_ACTION,"");
+    replay("Hey O X E E open YouTube",Commands.Kind.NO_ACTION,"");
+    replay("Hey E E open YouTube",Commands.Kind.NO_ACTION,"");
+    replay("Hey O Hey X open YouTube",Commands.Kind.NO_ACTION,"");
+    System.out.println("55 command and replay checks passed");
   }
 }
