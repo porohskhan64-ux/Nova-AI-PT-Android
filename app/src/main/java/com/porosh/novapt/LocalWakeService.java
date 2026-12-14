@@ -207,11 +207,8 @@ public final class LocalWakeService extends Service {
       @Override public void onResults(Bundle b){
         ArrayList<String> heard=b.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION);
         String words=heard==null||heard.isEmpty()?"":heard.get(0);
-        if(replay!=null){
-         java.util.regex.Matcher m=REPLAY_PREFIX.matcher(words.trim());
-         words=m.find()?words.trim().substring(m.end()).trim():"";
-        }
-        String outcome=words.isEmpty()?"পুরো নির্দেশ ধরা যায়নি":runOnlySafeCommand(words);
+        String outcome=words.isEmpty()?"পুরো নির্দেশ ধরা যায়নি":runOnlySafeCommand(
+          replay!=null?Commands.parseReplay(words):Commands.parse(words));
         finishBackgroundCommand(outcome);
       }
     });
@@ -238,8 +235,6 @@ public final class LocalWakeService extends Service {
     else {detected("ডাক শুনেছে · ভয়েস চালু হয়নি");main.postDelayed(this::startWorker,700);}
   }
  }
- private static final java.util.regex.Pattern REPLAY_PREFIX=java.util.regex.Pattern.compile(
-  "(?iu)^(?:hey|হেই|হে)[\\s,;:]+(?:oxe|oxy|akshi|অক্ষি|অক্ষী|অক্সি|অক্সী)[\\s,;:]+");
  private static void writeReplay(android.os.ParcelFileDescriptor output,short[] audio){
   byte[] pcm=new byte[audio.length*2];
   try(java.io.OutputStream out=new android.os.ParcelFileDescriptor.AutoCloseOutputStream(output)){
@@ -258,8 +253,7 @@ public final class LocalWakeService extends Service {
   clearCommand();
   if(active){if(message!=null)detected(message);main.postDelayed(this::startWorker,700);}
  }
- private String runOnlySafeCommand(String text){
-  Commands.Command c=Commands.parse(text);
+ private String runOnlySafeCommand(Commands.Command c){
   try{
    switch(c.kind){
     case TORCH_ON:case TORCH_OFF:
