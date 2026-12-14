@@ -1,0 +1,88 @@
+name: Bengali OXE streaming model bench
+on:
+  workflow_dispatch:
+  push:
+    branches: [background-wake-lab]
+    paths: [".github/workflows/oxe-bn-streaming-bench.yml"]
+permissions:
+  contents: read
+jobs:
+  bench:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Try Bengali streaming model with synthetic samples only
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install sherpa-onnx
+          sudo apt-get update -qq && sudo apt-get install -y -qq espeak-ng
+          work="$(mktemp -d)"
+          cd "$work"
+          mdl=sherpa-onnx-streaming-zipformer-bn-vosk-2026-02-09
+          curl -fLsS --retry 2 --proto '=https' "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/$mdl.tar.bz2" -o model.tar.bz2
+          sha256sum model.tar.bz2
+          tar -xjf model.tar.bz2 "$mdl/encoder.onnx" "$mdl/decoder.onnx" "$mdl/joiner.onnx" "$mdl/tokens.txt"
+          cat > ReplayFixture.java <<'JAVA'
+          package com.porosh.novapt;
+          class ReplayFixture {
+           public static void main(String[] args){
+            Commands.Command r=Commands.parseReplay(args[0]);
+            if(r.kind==Commands.Kind.NO_ACTION && Commands.parse(args[0]).kind==Commands.Kind.WAKE)
+             System.out.print("WAKE");
+            else if(r.kind==Commands.Kind.OPEN)
+             System.out.print(r.arg.matches("youtube|ইউটিউব")?"OFFER_YOUTUBE":"OTHER_APP");
+            else System.out.print(r.kind);
+           }
+          }
+          JAVA
+          javac -encoding UTF-8 -d . "$GITHUB_WORKSPACE/app/src/main/java/com/porosh/novapt/Commands.java" ReplayFixture.java
+          python - <<'PY'
+          import audioop, json, subprocess, wave
+          from pathlib import Path
+          import numpy as np
+          import sherpa_onnx as sh
+          root=Path('sherpa-onnx-streaming-zipformer-bn-vosk-2026-02-09')
+          asr=sh.OnlineRecognizer.from_transducer(
+              tokens=str(root/'tokens.txt'), encoder=str(root/'encoder.onnx'),
+              decoder=str(root/'decoder.onnx'), joiner=str(root/'joiner.onnx'),
+              num_threads=2, sample_rate=16000, feature_dim=80, model_type='zipformer2',
+              decoding_method='greedy_search', enable_endpoint_detection=False)
+          cases=[
+              ('bn',135,'হেই অক্ষি','WAKE'),('bn',170,'হেই অক্ষি','WAKE'),
+              ('bn',145,'হেই অক্ষি ইউটিউবটা খুলে দাও','OFFER_YOUTUBE'),
+              ('bn',170,'হেই অক্ষি টর্চটা চালু করো','TORCH_ON'),
+              ('bn',155,'হেই ও এক্স ই ইউটিউব খোলো','OFFER_YOUTUBE'),
+              ('en-us',155,'Hey O X E open YouTube','OFFER_YOUTUBE'),
+              ('bn',155,'অক্ষি ইউটিউবটা খুলে দাও','NO_ACTION'),
+              ('bn',155,'হেই না টর্চটা বন্ধ করো','NO_ACTION'),
+              ('bn',155,'এই আপনি কোথায় যাচ্ছেন','NO_ACTION'),
+              ('bn',175,'হেই ই ই ইউটিউব খোলো','NO_ACTION'),
+              ('en-us',155,'Hey no open YouTube','NO_ACTION'),
+          ]
+          failed=0
+          for voice,speed,phrase,want in cases:
+              subprocess.run(['espeak-ng','-v',voice,'-s',str(speed),'-w','fixture.wav',phrase],check=True)
+              with wave.open('fixture.wav','rb') as w:
+                  raw=audioop.ratecv(w.readframes(w.getnframes()),2,1,w.getframerate(),16000,None)[0]
+              samples=np.frombuffer(raw,dtype='<i2').astype(np.float32)/32768
+              stream=asr.create_stream()
+              for i in range(0,len(samples),960):
+                  stream.accept_waveform(16000,samples[i:i+960])
+                  while asr.is_ready(stream):
+                      asr.decode_stream(stream)
+              stream.accept_waveform(16000,np.zeros(16000,dtype=np.float32))
+              stream.input_finished()
+              while asr.is_ready(stream):
+                  asr.decode_stream(stream)
+              decoded=asr.get_result(stream).strip()
+              got=subprocess.check_output(['java','-cp','.','com.porosh.novapt.ReplayFixture',decoded],text=True).strip()
+              print(json.dumps(dict(phrase=phrase,decoded=decoded,expected=want,route=got),ensure_ascii=False),flush=True)
+              failed+=got!=want
+          print(f'{failed}/{len(cases)} Bengali streaming cases did not match',flush=True)
+          assert not failed, 'Candidate is not ready for Android integration'
+          PY
