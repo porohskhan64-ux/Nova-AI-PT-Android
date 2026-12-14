@@ -11,27 +11,53 @@ final class Commands {
   }
   static Command of(Kind k){return new Command(k,"","");}
   static String digits(String s){StringBuilder b=new StringBuilder();for(char c:s.toCharArray()){int d=Character.digit(c,10);b.append(d>=0?(char)('0'+d):c);}return b.toString();}
-  // Fragments only count after a deliberate greeting and must be whole tokens.
-  private static final String WAKE_PART="(?:o|x|e|ও|এক্স|ই)";
+  // Used for both live transcripts and buffered utterances; a replay requires this prefix.
+  private static final String WAKE_PART="(?:o|oh|x|ex|e|ও|এক্স|ই)";
+  private static final String SEPARATORS="[\\s,;:/-]";
   private static final Pattern PARTIAL_WAKE=Pattern.compile(
-    "^(?:hey|হেই|হে)(?:\\s+|\\s*[,;:]\\s*)"
-    + "("+WAKE_PART+"(?:[\\s,;:/-]+"+WAKE_PART+"){0,2})(?=$|[\\s,;:])");
-  static Command parse(String s){
-    String n=digits(s).toLowerCase(Locale.ROOT).replaceAll("[।!?]+"," ").replaceAll("\\s+"," ").trim();
-    Matcher fragment=PARTIAL_WAKE.matcher(n);
-    if(fragment.find()){
+    "^(?:hey|হেই|হে)"+SEPARATORS+"+("+WAKE_PART+"(?:"+SEPARATORS+"+"+WAKE_PART+")*)(?=$|"+SEPARATORS+")");
+  private static final Pattern FULL_WAKE=Pattern.compile(
+    "^(?:hey|হেই|হে)"+SEPARATORS+"+(?:oxe|oxy|akshi|অক্ষি|অক্ষী|অক্সি|অক্সী)(?=$|"+SEPARATORS+")");
+  private static String normalize(String s){
+    return digits(s).toLowerCase(Locale.ROOT).replaceAll("[।!?]+"," ").replaceAll("\\s+"," ").trim();
+  }
+  // null = unrecognized prefix, -1 = invalid or repeated letter sequence.
+  private static Integer wakeEnd(String n){
+    Matcher p=PARTIAL_WAKE.matcher(n);
+    if(p.find()){
       int seen=0;
-      for(String part:fragment.group(1).split("[\\s,;:/-]+")){
-        int bit=part.equals("o")||part.equals("ও")?1:part.equals("x")||part.equals("এক্স")?2:4;
-        if((seen&bit)!=0)return of(Kind.NO_ACTION);
+      for(String part:p.group(1).split(SEPARATORS+"+")){
+        int bit=part.matches("o|oh|ও")?1:part.matches("x|ex|এক্স")?2:4;
+        if((seen&bit)!=0)return -1;
         seen|=bit;
       }
-      String rest=n.substring(fragment.end()).replaceFirst("^[\\s,;:]+","").trim();
-      if(rest.isEmpty())return of(Kind.WAKE);
-      n=rest;
+      return p.end();
     }
-    if(n.matches("(?:hey|হেই|হে)\\s+(?:oxe|অক্ষি|অক্ষী|অক্সি|অক্সী)"))return of(Kind.WAKE);
-    n=n.replaceFirst("^(?:hey|হেই|হে)\\s+(?:oxe|অক্ষি|অক্ষী|অক্সি|অক্সী)\\s*[,;:]?\\s+","");
+    Matcher full=FULL_WAKE.matcher(n);
+    return full.find()?Integer.valueOf(full.end()):null;
+  }
+  private static String afterWake(String n,int end){
+    return n.substring(end).replaceFirst("^"+SEPARATORS+"+","").trim();
+  }
+  static Command parseReplay(String s){
+    String n=normalize(s);
+    Integer end=wakeEnd(n);
+    if(end==null||end<0)return of(Kind.NO_ACTION);
+    String tail=afterWake(n,end);
+    if(tail.isEmpty()||wakeEnd(tail)!=null)return of(Kind.NO_ACTION);
+    return parseNormalized(tail);
+  }
+  static Command parse(String s){
+    String n=normalize(s);
+    Integer end=wakeEnd(n);
+    if(end!=null){
+      if(end<0)return of(Kind.NO_ACTION);
+      n=afterWake(n,end);
+      if(n.isEmpty())return of(Kind.WAKE);
+    }
+    return parseNormalized(n);
+  }
+  private static Command parseNormalized(String n){
     Matcher ai=Pattern.compile("^(?:এআইকে জিজ্ঞেস করো|জেমিনিকে জিজ্ঞেস করো|gemini ask)\\s*[:,-]?\\s+(.+)$").matcher(n);
     if(ai.matches())return new Command(Kind.ASK,ai.group(1).trim(),"");
     if(n.matches(".*(?:করো না|কোরো না|করবেন না|করিস না|খুলো না|খুলবে না|খুলবেন না|খুলে দিও না|চালিও না|দিও না|যেও না|যাবে না|কর না|dont|don.t|do not).*"))return of(Kind.NO_ACTION);
