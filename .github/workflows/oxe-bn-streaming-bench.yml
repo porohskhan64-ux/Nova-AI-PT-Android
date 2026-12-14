@@ -19,7 +19,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python -m pip install sherpa-onnx
+          python -m pip install sherpa-onnx 'numpy==1.26.4'
           sudo apt-get update -qq && sudo apt-get install -y -qq espeak-ng
           work="$(mktemp -d)"
           cd "$work"
